@@ -142,9 +142,10 @@ private:
         TagLib::IOStream& roStream,
         const std::shared_ptr<CdsItem>& item,
         const std::shared_ptr<CdsResource>& res) const;
-    /// @brief read specific dsf data
+    /// @brief read specific dsf or dsdiff data
     void extractDSF(
         TagLib::IOStream& roStream,
+        const std::string& contentType,
         const std::shared_ptr<CdsItem>& item,
         const std::shared_ptr<CdsResource>& res) const;
     /// @brief read specific mp4 data
