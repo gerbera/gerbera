@@ -704,6 +704,16 @@ static void setDuration(const std::shared_ptr<CdsResource>& res, int64_t value)
     }
 }
 
+// duration of stream, if known and longer than the container's
+static void setStreamDuration(const std::shared_ptr<CdsResource>& res, const AVStream* st, int64_t containerDuration)
+{
+    if (st->duration == AV_NOPTS_VALUE)
+        return;
+    auto duration = av_rescale_q(st->duration, st->time_base, AV_TIME_BASE_Q);
+    if (duration > containerDuration || res->getAttribute(ResourceAttribute::DURATION).empty())
+        setDuration(res, duration);
+}
+
 static void setBitRate(const std::shared_ptr<CdsResource>& res, int64_t value)
 {
     if (value > 0) {
@@ -785,8 +795,7 @@ bool FfmpegHandler::addFfmpegResourceFields(
             resource2->addAttribute(ResourceAttribute::ORIENTATION, getOrientation(st));
 
             // duration of stream
-            if (st->duration * av_q2d(st->time_base) > ffmpegObject.pFormatCtx->duration || resource2->getAttribute(ResourceAttribute::DURATION).empty())
-                setDuration(resource2, st->duration * av_q2d(st->time_base));
+            setStreamDuration(resource2, st, ffmpegObject.pFormatCtx->duration);
             // bitrate of stream
             setBitRate(resource2, as_codecpar(st)->bit_rate);
             setResourceAttributes(resource2, st, -1);
@@ -883,8 +892,7 @@ bool FfmpegHandler::addFfmpegResourceFields(
             // find the first stream that has a valid sample rate
 
             // duration of stream
-            if (st->duration * av_q2d(st->time_base) > ffmpegObject.pFormatCtx->duration || resource->getAttribute(ResourceAttribute::DURATION).empty())
-                setDuration(resource, st->duration * av_q2d(st->time_base));
+            setStreamDuration(resource, st, ffmpegObject.pFormatCtx->duration);
             // bitrate of stream
             setBitRate(resource, as_codecpar(st)->bit_rate);
 

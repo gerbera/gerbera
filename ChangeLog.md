@@ -32,6 +32,7 @@
 - Fix CaptionInfo.sec never being sent to Samsung TVs
 - Fix client cache dangling pointer
 - Fix CurlIOHandler buffer overflow on seeks beyond 2 GiB
+- Fix FFmpeg stream durations being out of scale or garbage when unknown
 - Fix folder handling for mt mode
 - Fix getValidUTF8CutPosition splitting multibyte characters
 - Fix hang when shutting down the SQLite thread
