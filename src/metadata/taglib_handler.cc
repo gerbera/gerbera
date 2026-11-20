@@ -74,6 +74,7 @@
 #include <utility>
 
 #if TAGLIB_MAJOR_VERSION >= 2
+#include <dsdifffile.h>
 #include <dsffile.h>
 #include <mp4itemfactory.h>
 #include <wavfile.h>
@@ -83,6 +84,42 @@
 #include <matroskaattachments.h>
 #include <matroskafile.h>
 #endif
+#endif
+
+#if TAGLIB_MAJOR_VERSION >= 2
+/// @brief opened DSF or DSDIFF file
+class DsdStream {
+public:
+    DsdStream(TagLib::IOStream& roStream, const std::string& contentType)
+    {
+        if (contentType == CONTENT_TYPE_DSDIFF) {
+            auto dff = std::make_unique<TagLib::DSDIFF::File>(&roStream);
+            id3Tag = dff->ID3v2Tag();
+            if (auto dffProps = dff->audioProperties())
+                bps = dffProps->bitsPerSample();
+            file = std::move(dff);
+        } else {
+            auto dsf = std::make_unique<TagLib::DSF::File>(&roStream);
+            id3Tag = dsf->tag();
+            if (auto dsfProps = dsf->audioProperties())
+                bps = dsfProps->bitsPerSample();
+            file = std::move(dsf);
+        }
+    }
+
+    // TagLib compatibility, same functions as in the TagLib file and audio properties classes
+    bool isValid() const { return file->isValid(); }
+    TagLib::ID3v2::Tag* tag() const { return id3Tag; }
+    TagLib::PropertyMap properties() const { return file->properties(); }
+    const DsdStream* audioProperties() const { return this; }
+    int bitsPerSample() const { return bps; }
+    operator const TagLib::File&() const { return *file; }
+
+private:
+    std::unique_ptr<TagLib::File> file;
+    TagLib::ID3v2::Tag* id3Tag = nullptr; ///< owned by file
+    int bps = -1; ///< bits per sample, -1 if unknown
+};
 #endif
 
 static std::string readMp4Bpm(const TagLib::MP4::Tag& tag, BpmSource preferredSource)
@@ -156,7 +193,7 @@ bool TagLibHandler::isSupported(
     const std::string& mimeType,
     ObjectType mediaType)
 {
-    return contentType == CONTENT_TYPE_MP3 || (contentType == CONTENT_TYPE_OGG && !isOggTheora) || contentType == CONTENT_TYPE_WMA || contentType == CONTENT_TYPE_ASF || contentType == CONTENT_TYPE_WAVPACK || contentType == CONTENT_TYPE_FLAC || contentType == CONTENT_TYPE_PCM || contentType == CONTENT_TYPE_AIFF || contentType == CONTENT_TYPE_APE || contentType == CONTENT_TYPE_MP4 || contentType == CONTENT_TYPE_DSD || contentType == CONTENT_TYPE_MKV;
+    return contentType == CONTENT_TYPE_MP3 || (contentType == CONTENT_TYPE_OGG && !isOggTheora) || contentType == CONTENT_TYPE_WMA || contentType == CONTENT_TYPE_ASF || contentType == CONTENT_TYPE_WAVPACK || contentType == CONTENT_TYPE_FLAC || contentType == CONTENT_TYPE_PCM || contentType == CONTENT_TYPE_AIFF || contentType == CONTENT_TYPE_APE || contentType == CONTENT_TYPE_MP4 || contentType == CONTENT_TYPE_DSD || contentType == CONTENT_TYPE_DSDIFF || contentType == CONTENT_TYPE_MKV;
 }
 
 void TagLibHandler::addField(
@@ -445,8 +482,8 @@ bool TagLibHandler::fillMetadata(
         extractASF(fs, item, res);
     } else if (contentType == CONTENT_TYPE_WAVPACK) {
         extractWavPack(fs, item, res);
-    } else if (contentType == CONTENT_TYPE_DSD) {
-        extractDSF(fs, item, res);
+    } else if (contentType == CONTENT_TYPE_DSD || contentType == CONTENT_TYPE_DSDIFF) {
+        extractDSF(fs, contentType, item, res);
     } else if (contentType == CONTENT_TYPE_AIFF) {
         extractAiff(fs, item, res);
     } else if (contentType == CONTENT_TYPE_PCM) {
@@ -513,9 +550,9 @@ std::unique_ptr<IOHandler> TagLibHandler::serveContent(
 
         return std::make_unique<MemIOHandler>(art->picture().data(), art->picture().size());
     }
-    if (contentType == CONTENT_TYPE_DSD) {
+    if (contentType == CONTENT_TYPE_DSD || contentType == CONTENT_TYPE_DSDIFF) {
 #if TAGLIB_MAJOR_VERSION >= 2
-        auto f = TagLib::DSF::File(&roStream);
+        auto f = DsdStream(roStream, contentType);
 
         if (!f.isValid())
             throw_std_runtime_error("Could not open file {} as DSF", itemLocation);
@@ -993,11 +1030,12 @@ void TagLibHandler::extractWavPack(
 
 void TagLibHandler::extractDSF(
     TagLib::IOStream& roStream,
+    const std::string& contentType,
     const std::shared_ptr<CdsItem>& item,
     const std::shared_ptr<CdsResource>& res) const
 {
 #if TAGLIB_MAJOR_VERSION >= 2
-    auto dsf = TagLib::DSF::File(&roStream);
+    auto dsf = DsdStream(roStream, contentType);
 
     if (!dsf.isValid()) {
         log_info("TagLibHandler {}: does not appear to be a valid dsf file", item->getLocation().c_str());
