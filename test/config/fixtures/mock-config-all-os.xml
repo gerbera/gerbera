@@ -203,10 +203,12 @@
         <treat mimetype="application/vnd.ms-wpl" as="playlist" />
         <treat mimetype="application/xspf+xml" as="playlist" />
         <treat mimetype="audio/L16" as="pcm" />
+        <treat mimetype="audio/aiff" as="aiff" />
         <treat mimetype="audio/flac" as="flac" />
         <treat mimetype="audio/mp4" as="mp4" />
         <treat mimetype="audio/mpeg" as="mp3" />
         <treat mimetype="audio/ogg" as="ogg" />
+        <treat mimetype="audio/x-aiff" as="aiff" />
         <treat mimetype="audio/x-dsd" as="dsd" />
         <treat mimetype="audio/x-flac" as="flac" />
         <treat mimetype="audio/x-matroska" as="mka" />
