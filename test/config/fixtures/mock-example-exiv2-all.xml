@@ -401,6 +401,7 @@
       <add-path name="/var" />
     </system-directories>
     <visible-directories></visible-directories>
+    <writable-playlist-directories></writable-playlist-directories>
     <resources case-sensitive="yes">
       <order></order>
       <fanart>

@@ -320,6 +320,8 @@ public:
 
     /// @brief Whether the object's class or configured content type identifies media or a playlist.
     bool isMediaOrPlaylistItem(const std::shared_ptr<CdsObject>& obj) const;
+    /// Whether the item's class or MIME content mapping identifies a playlist.
+    bool isPlaylistItem(const std::shared_ptr<CdsObject>& obj) const;
 
     /// @brief initialise import service with runtime properties
     void run(

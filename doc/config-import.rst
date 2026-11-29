@@ -1903,6 +1903,39 @@ Defines a system directory.
    Absolute path to the directory that shall be hidden.
 
 
+*****************************
+Writable Playlist Directories
+*****************************
+
+.. confval:: writable-playlist-directories
+   :type: :confval:`Section`
+   :required: false
+   :default: empty
+
+Allows UPnP control points to create UTF-8 M3U8 playlists and append local library
+tracks through the ContentDirectory actions ``CreateObject`` and ``CreateReference``.
+Any control point with access to the service can use the enabled actions.
+The Gerbera process needs write access to each destination.
+
+Use one ``add-path`` per indexed physical directory. Each path grants access to
+that exact directory. For example, to allow two destinations under ``import``:
+
+.. code:: xml
+
+    <writable-playlist-directories>
+        <add-path name="/srv/music/Playlists"/>
+        <add-path name="/srv/music/Party Mixes"/>
+    </writable-playlist-directories>
+
+Use a single ``<add-path name="*"/>`` to allow all indexed physical directories.
+Omitting the section or leaving it empty disables the write actions.
+In PC Directory a writable folder advertises ``upnp:createClass`` for
+``object.container.playlistContainer``. A control point can create a playlist
+there, then append a reference to an indexed local track. Use the playlist
+container under its physical folder as the write destination. Virtual views
+such as All Playlists can group files with the same name from different folders.
+Gerbera stores the tracks in playback order, including repeated entries.
+
 *******************
 Visible Directories
 *******************

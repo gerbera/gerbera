@@ -26,6 +26,8 @@
 #ifndef __UPNP_QUIRKS_H__
 #define __UPNP_QUIRKS_H__
 
+#include "util/grb_fs.h"
+
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -235,6 +237,7 @@ public:
     /** @brief Get list of source folders to hide from client
      */
     std::vector<std::string> getForbiddenDirectories() const;
+    bool isVisible(const fs::path& location) const;
 
     const ClientProfile* getProfile() const { return pClientProfile; }
     const ClientObservation* getClient() const { return pClient; }

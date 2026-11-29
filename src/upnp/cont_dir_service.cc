@@ -41,6 +41,7 @@
 #include "cds/cds_item.h"
 #include "config/config.h"
 #include "config/config_val.h"
+#include "content/content_manager.h"
 #include "context.h"
 #include "database/database.h"
 #include "database/db_param.h"
@@ -53,12 +54,26 @@
 #include "upnp/xml_builder.h"
 #include "util/tools.h"
 
-ContentDirectoryService::ContentDirectoryService(const std::shared_ptr<Context>& context,
+#ifdef HAVE_JS
+#include "content/writable_playlist.h"
+#include "content/writable_playlist_catalog.h"
+#include "util/url_utils.h"
+
+#include <charconv>
+#include <iterator>
+#include <string_view>
+#include <system_error>
+#endif
+
+ContentDirectoryService::ContentDirectoryService(const std::shared_ptr<ContentManager>& content,
     const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder, UpnpDevice_Handle deviceHandle,
     int stringLimit, bool offline)
-    : UpnpService(context->getConfig(), xmlBuilder, deviceHandle, UPNP_DESC_CDS_SERVICE_ID, offline)
+    : UpnpService(content->getContext()->getConfig(), xmlBuilder, deviceHandle, UPNP_DESC_CDS_SERVICE_ID, offline)
     , stringLimit(stringLimit)
-    , database(context->getDatabase())
+#ifdef HAVE_JS
+    , content(content)
+#endif
+    , database(content->getContext()->getDatabase())
 {
     actionMap = {
         { "Browse", [this](ActionRequest& r) { doBrowse(r); } },
@@ -73,10 +88,167 @@ ContentDirectoryService::ContentDirectoryService(const std::shared_ptr<Context>&
         { "X_GetObjectIDfromIndex", [this](ActionRequest& r) { doSamsungGetObjectIDfromIndex(r); } },
         { "X_GetIndexfromRID", [this](ActionRequest& r) { doSamsungGetIndexfromRID(r); } },
     };
+#ifdef HAVE_JS
+    actionMap.emplace("CreateObject", [this](ActionRequest& r) { doCreate(r, false); });
+    actionMap.emplace("CreateReference", [this](ActionRequest& r) { doCreate(r, true); });
+#endif
     titleSegments = this->config->getArrayOption(ConfigVal::UPNP_SEARCH_ITEM_SEGMENTS);
     resultSeparator = this->config->getOption(ConfigVal::UPNP_SEARCH_SEPARATOR);
     searchableContainers = this->config->getBoolOption(ConfigVal::UPNP_SEARCH_CONTAINER_FLAG);
 }
+
+static pugi::xml_node createDidlRoot(pugi::xml_document& didl, const std::shared_ptr<Quirks>& quirks)
+{
+    if (!quirks || !quirks->hasFlag(Quirk::NoXmlDeclaration)) {
+        auto decl = didl.prepend_child(pugi::node_declaration);
+        decl.append_attribute("version") = "1.0";
+        decl.append_attribute("encoding") = "UTF-8";
+    }
+    auto root = didl.append_child("DIDL-Lite");
+    root.append_attribute(UPNP_XML_DIDL_LITE_NAMESPACE_ATTR) = UPNP_XML_DIDL_LITE_NAMESPACE;
+    root.append_attribute(UPNP_XML_DC_NAMESPACE_ATTR) = UPNP_XML_DC_NAMESPACE;
+    root.append_attribute(UPNP_XML_UPNP_NAMESPACE_ATTR) = UPNP_XML_UPNP_NAMESPACE;
+    if (!quirks || !quirks->hasFlag(Quirk::NoSecNamespace))
+        root.append_attribute(UPNP_XML_SEC_NAMESPACE_ATTR) = UPNP_XML_SEC_NAMESPACE;
+    return root;
+}
+
+static std::string printDidl(const pugi::xml_document& didl, const std::shared_ptr<Quirks>& quirks)
+{
+    return UpnpXMLBuilder::printXml(didl, "", quirks && quirks->hasFlag(Quirk::StrictXML) ? pugi::format_no_escapes : 0);
+}
+
+int ContentDirectoryService::getStringLimit(const std::shared_ptr<Quirks>& quirks) const
+{
+    return quirks && quirks->getStringLimit() >= 0 ? quirks->getStringLimit() : stringLimit;
+}
+
+#ifdef HAVE_JS
+static bool hasSimpleContent(pugi::xml_node node)
+{
+    const auto child = node.first_child();
+    return !child || ((child.type() == pugi::node_pcdata || child.type() == pugi::node_cdata) && !child.next_sibling());
+}
+
+static std::string playlistTitle(const char* elements, std::string_view parentId)
+{
+    const UpnpException badMetadata(UPNP_E_BAD_METADATA, "Bad metadata");
+    pugi::xml_document didl;
+    if (!didl.load_string(elements))
+        throw badMetadata;
+    const auto root = didl.document_element();
+    const auto container = root.first_child();
+    if (!URLUtils::isNamed(root, "DIDL-Lite", UPNP_XML_DIDL_LITE_NAMESPACE) || root.next_sibling()
+        || !URLUtils::isNamed(container, "container", UPNP_XML_DIDL_LITE_NAMESPACE) || container.next_sibling()
+        || !container.attribute("id") || *container.attribute("id").value() || parentId != container.attribute("parentID").value())
+        throw badMetadata;
+    const std::string_view restricted = container.attribute("restricted").value();
+    if (restricted != "0" && restricted != "false")
+        throw badMetadata;
+    for (auto attr : container.attributes()) {
+        const std::string_view name = attr.name();
+        const std::string_view value = attr.value();
+        if (name == "childCount" && value == "0")
+            continue;
+        if (name == "searchable" && (value == "false" || value == "0"))
+            continue;
+        if (name != "id" && name != "parentID" && name != "restricted" && name != "xmlns" && !startswith(name, "xmlns:"))
+            throw badMetadata;
+    }
+
+    pugi::xml_node title;
+    pugi::xml_node objectClass;
+    for (auto child : container.children()) {
+        if (URLUtils::isNamed(child, "title", UPNP_XML_DC_NAMESPACE) && !title)
+            title = child;
+        else if (URLUtils::isNamed(child, "class", UPNP_XML_UPNP_NAMESPACE) && !objectClass)
+            objectClass = child;
+        else
+            throw badMetadata;
+        if (!hasSimpleContent(child))
+            throw badMetadata;
+    }
+    if (!title || !*title.child_value() || std::string_view(objectClass.child_value()) != UPNP_CLASS_PLAYLIST_CONTAINER)
+        throw badMetadata;
+    return title.child_value();
+}
+
+static std::shared_ptr<CdsObject> loadWriteObject(const std::shared_ptr<Database>& database,
+    std::string_view value, const std::string& group, int error)
+{
+    int id = INVALID_OBJECT_ID;
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, id);
+    if (parsed.ec == std::errc() && parsed.ptr == end && id >= CDS_ID_ROOT) {
+        try {
+            return database->loadObject(id, group);
+        } catch (const ObjectNotFoundException&) {
+        }
+    }
+    throw UpnpException(error, error == UPNP_E_NO_SUCH_CONTAINER ? "No such container" : "No such object");
+}
+
+void ContentDirectoryService::doCreate(ActionRequest& request, bool reference) const
+{
+    const auto& quirks = request.getQuirks();
+    if (config->getArrayOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES).empty() || !quirks->isAllowed())
+        throw UpnpException(UPNP_SOAP_E_INVALID_ACTION, "Invalid Action");
+
+    const auto req = request.getRequest();
+    const auto root = req->document_element();
+    const auto containerId = root.child("ContainerID");
+    const auto argument = root.child(reference ? "ObjectID" : "Elements");
+    if (!containerId || !argument || std::distance(root.begin(), root.end()) != 2
+        || !hasSimpleContent(containerId) || !hasSimpleContent(argument))
+        throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid arguments");
+
+    auto response = xmlBuilder->createResponse(request.getActionName(), UPNP_DESC_CDS_SERVICE_TYPE);
+    auto result = response->document_element();
+    const UpnpException invalidValue(reference ? UPNP_E_NO_SUCH_ID : UPNP_E_BAD_METADATA, reference ? "Invalid reference item" : "Bad metadata");
+    try {
+        const auto parent = loadWriteObject(database, containerId.child_value(), quirks->getGroup(), UPNP_E_NO_SUCH_CONTAINER);
+        if (!parent->isContainer())
+            throw UpnpException(UPNP_E_NO_SUCH_CONTAINER, "No such container");
+        if (reference) {
+            const auto playlist = WritablePlaylist::source(config, parent, database);
+            if (!playlist || !quirks->isVisible(playlist->getLocation()))
+                throw UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object");
+            const auto item = loadWriteObject(database, argument.child_value(), quirks->getGroup(), UPNP_E_NO_SUCH_ID);
+            if (!item->isPureItem() || !quirks->isVisible(item->getLocation()))
+                throw UpnpException(UPNP_E_NO_SUCH_ID, "No such object");
+            result.append_child("NewID").text().set(content->appendPlaylistReference(parent, item));
+        } else {
+            if (!WritablePlaylist::isRoot(config, parent, database) || !quirks->isVisible(parent->getLocation()))
+                throw UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object");
+            const auto title = playlistTitle(argument.child_value(), containerId.child_value());
+            if (!quirks->isVisible(WritablePlaylist::pathForTitle(parent->getLocation(), title)))
+                throw UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object");
+            const auto playlist = content->createPlaylist(parent, title);
+            std::static_pointer_cast<CdsContainer>(playlist)->setChildCount(0);
+            result.append_child("ObjectID").text().set(playlist->getID());
+            pugi::xml_document didl;
+            auto didlRoot = createDidlRoot(didl, quirks);
+            xmlBuilder->renderObject(playlist, { "*" }, getStringLimit(quirks), didlRoot, quirks);
+            result.append_child("Result").text().set(printDidl(didl, quirks).c_str());
+        }
+    } catch (const UpnpException&) {
+        throw;
+    } catch (const std::invalid_argument&) {
+        throw invalidValue;
+    } catch (const std::system_error& e) {
+        log_warning("Playlist write failed: {}", e.what());
+        if (e.code() == std::errc::invalid_argument || e.code() == std::errc::file_exists)
+            throw invalidValue;
+        if (e.code() == std::errc::permission_denied)
+            throw UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object");
+        throw UpnpException(UPNP_E_ACTION_FAILED, "Playlist write failed");
+    } catch (const std::runtime_error& e) {
+        log_warning("Playlist write failed: {}", e.what());
+        throw UpnpException(UPNP_E_ACTION_FAILED, "Playlist write failed");
+    }
+    request.setResponse(std::move(response));
+}
+#endif
 
 void ContentDirectoryService::doBrowse(ActionRequest& request)
 {
@@ -160,30 +332,16 @@ void ContentDirectoryService::doBrowse(ActionRequest& request)
 
     // build response
     pugi::xml_document didlLite;
-    if (!quirks || !quirks->hasFlag(Quirk::NoXmlDeclaration)) {
-        auto decl = didlLite.prepend_child(pugi::node_declaration);
-        decl.append_attribute("version") = "1.0";
-        decl.append_attribute("encoding") = "UTF-8";
-    }
-    auto didlLiteRoot = didlLite.append_child("DIDL-Lite");
-    didlLiteRoot.append_attribute(UPNP_XML_DIDL_LITE_NAMESPACE_ATTR) = UPNP_XML_DIDL_LITE_NAMESPACE;
-    didlLiteRoot.append_attribute(UPNP_XML_DC_NAMESPACE_ATTR) = UPNP_XML_DC_NAMESPACE;
-    didlLiteRoot.append_attribute(UPNP_XML_UPNP_NAMESPACE_ATTR) = UPNP_XML_UPNP_NAMESPACE;
-    if (!quirks || !quirks->hasFlag(Quirk::NoSecNamespace)) {
-        didlLiteRoot.append_attribute(UPNP_XML_SEC_NAMESPACE_ATTR) = UPNP_XML_SEC_NAMESPACE;
-    }
+    auto didlLiteRoot = createDidlRoot(didlLite, quirks);
 
-    auto stringLimitClient = stringLimit;
-    if (!quirks || quirks->getStringLimit() > -1) {
-        stringLimitClient = quirks->getStringLimit();
-    }
+    auto stringLimitClient = getStringLimit(quirks);
 
     for (auto&& obj : arr) {
         markPlayedItem(obj, obj->getTitle());
         xmlBuilder->renderObject(obj, splitString(filter, ','), stringLimitClient, didlLiteRoot, quirks);
     }
 
-    std::string didlLiteXml = UpnpXMLBuilder::printXml(didlLite, "", quirks && quirks->hasFlag(Quirk::StrictXML) ? pugi::format_no_escapes : 0);
+    std::string didlLiteXml = printDidl(didlLite, quirks);
     log_debug("didl {}", didlLiteXml);
 
     auto response = xmlBuilder->createResponse(request.getActionName(), UPNP_DESC_CDS_SERVICE_TYPE);
@@ -224,18 +382,7 @@ void ContentDirectoryService::doSearch(ActionRequest& request)
 
     auto&& quirks = request.getQuirks();
     pugi::xml_document didlLite;
-    if (!quirks || !quirks->hasFlag(Quirk::NoXmlDeclaration)) {
-        auto decl = didlLite.prepend_child(pugi::node_declaration);
-        decl.append_attribute("version") = "1.0";
-        decl.append_attribute("encoding") = "UTF-8";
-    }
-    auto didlLiteRoot = didlLite.append_child("DIDL-Lite");
-    didlLiteRoot.append_attribute(UPNP_XML_DIDL_LITE_NAMESPACE_ATTR) = UPNP_XML_DIDL_LITE_NAMESPACE;
-    didlLiteRoot.append_attribute(UPNP_XML_DC_NAMESPACE_ATTR) = UPNP_XML_DC_NAMESPACE;
-    didlLiteRoot.append_attribute(UPNP_XML_UPNP_NAMESPACE_ATTR) = UPNP_XML_UPNP_NAMESPACE;
-    if (!quirks || !quirks->hasFlag(Quirk::NoSecNamespace)) {
-        didlLiteRoot.append_attribute(UPNP_XML_SEC_NAMESPACE_ATTR) = UPNP_XML_SEC_NAMESPACE;
-    }
+    auto didlLiteRoot = createDidlRoot(didlLite, quirks);
     if (!quirks || quirks->hasFlag(Quirk::PvSubtitles))
         didlLiteRoot.append_attribute("xmlns:pv") = "http://www.pv.com/pvns/";
     if (sortCriteria.empty() || quirks->hasFlag(Quirk::ForceSortCriteriaTitle)) {
@@ -265,10 +412,7 @@ void ContentDirectoryService::doSearch(ActionRequest& request)
     }
 
     // build response
-    auto stringLimitClient = stringLimit;
-    if (!quirks || quirks->getStringLimit() > -1) {
-        stringLimitClient = quirks->getStringLimit();
-    }
+    auto stringLimitClient = getStringLimit(quirks);
 
     for (auto&& cdsObject : results) {
         if (!cdsObject->isItem()) {
@@ -293,7 +437,7 @@ void ContentDirectoryService::doSearch(ActionRequest& request)
         xmlBuilder->renderObject(cdsObject, splitString(filter, ','), stringLimitClient, didlLiteRoot, quirks);
     }
 
-    std::string didlLiteXml = UpnpXMLBuilder::printXml(didlLite, "", quirks && quirks->hasFlag(Quirk::StrictXML) ? pugi::format_no_escapes : 0);
+    std::string didlLiteXml = printDidl(didlLite, quirks);
     log_debug("didl {}", didlLiteXml);
 
     auto response = xmlBuilder->createResponse(request.getActionName(), UPNP_DESC_CDS_SERVICE_TYPE);

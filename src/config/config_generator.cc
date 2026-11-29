@@ -732,6 +732,9 @@ void ConfigGenerator::generateImportOptions(
         { ConfigVal::IMPORT_SCRIPTING_IMPORT_GENRE_MAP, ConfigLevel::Example },
         { ConfigVal::IMPORT_SYSTEM_DIRECTORIES, ConfigLevel::Example },
         { ConfigVal::IMPORT_VISIBLE_DIRECTORIES, ConfigLevel::Example },
+#ifdef HAVE_JS
+        { ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES, ConfigLevel::Example },
+#endif
         { ConfigVal::IMPORT_READABLE_NAMES, ConfigLevel::Example },
         { ConfigVal::IMPORT_RESOURCES_ORDER, ConfigLevel::Example },
         { ConfigVal::IMPORT_LAYOUT_PARENT_PATH, ConfigLevel::Example },

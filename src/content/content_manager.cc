@@ -61,6 +61,7 @@
 #include "scripting/metafile_parser_script.h"
 #include "scripting/playlist_parser_script.h"
 #include "scripting/scripting_runtime.h"
+#include "writable_playlist_catalog.h"
 #endif
 
 #ifdef HAVE_LASTFM
@@ -863,7 +864,11 @@ void ContentManager::_rescanDirectory(const std::shared_ptr<AutoscanDirectory>& 
                     list.erase(newObject->getID());
 
                     // check modification time and update file if changed
-                    if (lastModifiedCurrentMax < lwt) {
+                    bool changed = lastModifiedCurrentMax < lwt;
+#ifdef HAVE_JS
+                    changed = changed || WritablePlaylist::needsLayoutRefresh(config, newObject, database);
+#endif
+                    if (changed) {
                         if (isMediaOrPlaylistItem(newObject, adir)) {
                             // Keep the physical identity and dependent playlist entries.
                             asSetting.changedObject = newObject;
@@ -1468,6 +1473,10 @@ void ContentManager::threadProc()
 
         log_debug("content manager Async START {}", currentTask->getDescription());
         try {
+#ifdef HAVE_JS
+            // A synchronous ContentDirectory write uses the same importer as queued scans.
+            const auto importLock = std::lock_guard(playlistImportMutex);
+#endif
             if (currentTask->isValid())
                 currentTask->run();
         } catch (const ServerShutdownException&) {

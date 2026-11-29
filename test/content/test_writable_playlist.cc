@@ -1,0 +1,126 @@
+/*GRB*
+    Gerbera - https://gerbera.io/
+
+    Copyright (C) 2026 Gerbera Contributors
+
+    Gerbera is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 2
+    as published by the Free Software Foundation.
+
+    Gerbera is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Gerbera.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "content/writable_playlist.h"
+#include "playlist_import_test.h"
+
+#include <future>
+#include <stdexcept>
+#include <system_error>
+#include <vector>
+
+TEST_F(PlaylistImportTest, WritableM3u8PreservesOrderedUtf8ReferencesAndExistingBytes)
+{
+    const auto playlist = WritablePlaylist::create(source, "Grüße");
+    EXPECT_EQ(playlist, source / "Grüße.m3u8");
+    EXPECT_EQ(readBytes(playlist), "#EXTM3U\n");
+    EXPECT_THROW(WritablePlaylist::create(source, "Grüße"), std::system_error);
+
+    const auto media = root / "日本語.flac";
+    const auto comment = source / "#recording.mp3";
+    writeBytes(media, "a");
+    writeBytes(comment, "b");
+    const std::string original = "#EXTM3U\r\n#existing comment";
+    writeBytes(playlist, original);
+    WritablePlaylist::append(source, playlist, media);
+    WritablePlaylist::append(source, playlist, comment);
+    WritablePlaylist::append(source, playlist, media);
+    EXPECT_EQ(readBytes(playlist), original + "\n../日本語.flac\n./#recording.mp3\n../日本語.flac\n");
+}
+
+TEST_F(PlaylistImportTest, WritableM3u8RejectsUnrepresentableNamesAndProtectedDestinations)
+{
+    const auto media = root / "track.flac";
+    const auto external = root / "other.m3u8";
+    const auto playlist = source / "list.m3u8";
+    writeBytes(media, "a");
+    writeBytes(external, "original");
+    for (const auto& title : std::vector<std::string> { "", "..", "../other", "/other", "sub\\other", "new\nline", "new\rline", std::string("x\0y", 3), "\xc0\xaf" }) {
+        SCOPED_TRACE(title);
+        EXPECT_THROW(WritablePlaylist::create(source, title), std::system_error);
+    }
+    EXPECT_THROW(WritablePlaylist::append(source, external, media), std::system_error);
+    fs::create_symlink(external, playlist);
+    EXPECT_THROW(WritablePlaylist::create(source, "list"), std::system_error);
+    EXPECT_THROW(WritablePlaylist::append(source, playlist, media), std::system_error);
+    fs::remove(playlist);
+    fs::create_hard_link(external, playlist);
+    EXPECT_THROW(WritablePlaylist::append(source, playlist, media), std::system_error);
+    EXPECT_EQ(readBytes(external), "original");
+    fs::remove(playlist);
+    fs::create_directory(playlist);
+    EXPECT_THROW(WritablePlaylist::append(source, playlist, media), std::system_error);
+    fs::create_directory_symlink(source, root / "alias");
+    EXPECT_THROW(WritablePlaylist::create(root / "alias", "redirected"), std::system_error);
+    EXPECT_FALSE(fs::exists(source / "redirected.m3u8"));
+}
+
+TEST_F(PlaylistImportTest, WritableM3u8LeavesMalformedFilesAndUnsupportedSourcesUntouched)
+{
+    const auto playlist = source / "list.m3u8";
+    const auto media = root / "track.flac";
+    writeBytes(media, "a");
+    for (const auto& original : std::vector<std::string> { "\xff", std::string("one\0two", 7) }) {
+        writeBytes(playlist, original);
+        EXPECT_THROW(WritablePlaylist::append(source, playlist, media), std::runtime_error);
+        EXPECT_EQ(readBytes(playlist), original);
+    }
+    writeBytes(playlist, "#EXTM3U\n");
+    for (const auto& invalid : { root / "one\ntwo", root / "one\rtwo", root / "track " }) {
+        writeBytes(invalid, "a");
+        EXPECT_THROW(WritablePlaylist::append(source, playlist, invalid), std::system_error);
+    }
+    fs::create_symlink(media, root / "link.flac");
+    EXPECT_THROW(WritablePlaylist::append(source, playlist, root / "link.flac"), std::system_error);
+    EXPECT_THROW(WritablePlaylist::append(source, playlist, playlist), std::system_error);
+    EXPECT_THROW(WritablePlaylist::append(source, playlist, root), std::system_error);
+    EXPECT_EQ(readBytes(playlist), "#EXTM3U\n");
+}
+
+TEST_F(PlaylistImportTest, WritableM3u8RollsBackFailedCatalogUpdates)
+{
+    const auto playlist = source / "list.m3u8";
+    const auto media = root / "track.flac";
+    writeBytes(media, "a");
+    auto reject = [](const fs::path&) { throw std::runtime_error("catalog unavailable"); };
+    EXPECT_THROW(WritablePlaylist::create(source, "list", reject), std::runtime_error);
+    EXPECT_FALSE(fs::exists(playlist));
+
+    const std::string original = "#EXTM3U\r\nfirst.flac";
+    writeBytes(playlist, original);
+    EXPECT_THROW(WritablePlaylist::append(source, playlist, media, [&](const fs::path& path) {
+        EXPECT_EQ(path, playlist);
+        EXPECT_EQ(readBytes(path), original + "\n../track.flac\n");
+        reject(path);
+    }),
+        std::runtime_error);
+    EXPECT_EQ(readBytes(playlist), original);
+}
+
+TEST_F(PlaylistImportTest, WritableM3u8SerializesConcurrentAppends)
+{
+    const auto playlist = WritablePlaylist::create(source, "list");
+    const auto media = root / "track.flac";
+    writeBytes(media, "a");
+    auto append = [&]() { WritablePlaylist::append(source, playlist, media); };
+    auto first = std::async(std::launch::async, append);
+    auto second = std::async(std::launch::async, append);
+    first.get();
+    second.get();
+    EXPECT_EQ(readBytes(playlist), "#EXTM3U\n../track.flac\n../track.flac\n");
+}

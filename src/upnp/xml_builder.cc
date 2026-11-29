@@ -48,6 +48,10 @@
 #include "upnp/clients.h"
 #include "util/url_utils.h"
 
+#ifdef HAVE_JS
+#include "content/writable_playlist_catalog.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <sstream>
@@ -387,6 +391,27 @@ void UpnpXMLBuilder::renderObject(
 
     result.append_child(DC_TITLE).append_child(pugi::node_pcdata).set_value(formatXmlString(xmlFormat, title).c_str());
     result.append_child(UPNP_SEARCH_CLASS).append_child(pugi::node_pcdata).set_value(upnpClass.c_str());
+
+#ifdef HAVE_JS
+    if (!config->getArrayOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES).empty()) {
+        if (obj->isContainer()) {
+            const bool root = WritablePlaylist::isRoot(config, obj, database);
+            const auto source = root ? obj : WritablePlaylist::source(config, obj, database);
+            if (source && (!quirks || quirks->isVisible(source->getLocation()))) {
+                result.attribute("restricted") = "0";
+                if (root && (allObjProps || std::any_of(filter.begin(), filter.end(), [](const auto& property) {
+                        return property == "upnp:createClass" || startswith(property, "upnp:createClass@");
+                    }))) {
+                    auto createClass = result.append_child("upnp:createClass");
+                    createClass.append_attribute("includeDerived") = "0";
+                    createClass.text().set(UPNP_CLASS_PLAYLIST_CONTAINER);
+                }
+            }
+        } else if (obj->getEntryType() == CdsEntryType::VirtualItem && obj->getRefID() > CDS_ID_ROOT) {
+            result.append_attribute("refID") = obj->getRefID();
+        }
+    }
+#endif
 
     auto auxData = obj->getAuxData();
     auto mvMeta = multiValue;

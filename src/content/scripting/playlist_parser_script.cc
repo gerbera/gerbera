@@ -42,6 +42,7 @@
 #include "config/config_val.h"
 #include "content/autoscan_setting.h"
 #include "content/content.h"
+#include "content/writable_playlist_catalog.h"
 #include "database/database.h"
 #include "exceptions.h"
 #include "script_property.h"
@@ -267,6 +268,7 @@ std::vector<int> PlaylistParserScript::processPlaylistObject(
     xmlPlaylist.reset();
     std::vector<int> result;
     try {
+        const auto writableContainer = WritablePlaylist::reconcileContainer(config, item, database);
         if (xmlPlaylistType != xmlPlaylistTypes.end()) {
             xmlPlaylist = XmlPlaylist::create(xmlPlaylistType->second, [this](const std::string& href, const fs::path& source) {
                 if (currentTask && !currentTask->isValid())
@@ -287,12 +289,12 @@ std::vector<int> PlaylistParserScript::processPlaylistObject(
             useUtf8Converter();
         } else {
             auto mode = item->getMimeType() == MIME_TYPE_MPEGURL ? charsetMode : TextFileCharset::Default;
-            if (mode != TextFileCharset::Default && toLower(item->getLocation().extension().string()) == ".m3u8")
+            if (writableContainer || (mode != TextFileCharset::Default && toLower(item->getLocation().extension().string()) == ".m3u8"))
                 mode = TextFileCharset::Utf8;
             prepareFile(item->getLocation(), mode);
         }
 
-        result = call(obj, nullptr, playlistFunction, rootPath, "", hasResult);
+        result = call(obj, nullptr, playlistFunction, rootPath, "", hasResult, writableContainer);
     } catch (const std::runtime_error& e) {
         log_debug("Failed to parse playlist {}: {}", obj->getLocation().string(), EX(e));
         xmlPlaylist.reset();

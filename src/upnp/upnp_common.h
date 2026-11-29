@@ -32,6 +32,9 @@
 /// @brief UPnP specific error code.
 #define UPNP_E_NO_SUCH_ID 701
 #define UPNP_E_NOT_EXIST 706
+#define UPNP_E_NO_SUCH_CONTAINER 710
+#define UPNP_E_BAD_METADATA 712
+#define UPNP_E_RESTRICTED_PARENT 713
 
 // UPnP default classes
 #define UPNP_CLASS_ITEM "object.item"

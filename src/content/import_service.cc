@@ -53,6 +53,7 @@
 #include "scripting/import_script.h"
 #include "scripting/metafile_parser_script.h"
 #include "scripting/playlist_parser_script.h"
+#include "writable_playlist_catalog.h"
 #endif
 
 #include <algorithm>
@@ -683,9 +684,12 @@ void ImportService::createContainers(
 
 bool ImportService::isMediaOrPlaylistItem(const std::shared_ptr<CdsObject>& obj) const
 {
-    if (!obj)
-        return false;
-    if (obj->isMediaItem() || obj->isSubClass(UPNP_CLASS_PLAYLIST_ITEM))
+    return obj && (obj->isMediaItem() || isPlaylistItem(obj));
+}
+
+bool ImportService::isPlaylistItem(const std::shared_ptr<CdsObject>& obj) const
+{
+    if (obj->isSubClass(UPNP_CLASS_PLAYLIST_ITEM))
         return true;
     if (!obj->isItem())
         return false;
@@ -776,6 +780,9 @@ void ImportService::createItems(
             if (cdsObj && cdsObj->isItem()) {
                 auto isChanged = settings.refreshExisting || (settings.changedObject && settings.changedObject->getID() == cdsObj->getID())
                     || stateEntry->getMTime() != cdsObj->getMTime() || cdsObj->getLocation().string() != dirEntry.path().string();
+#ifdef HAVE_JS
+                isChanged = isChanged || WritablePlaylist::needsLayoutRefresh(config, cdsObj, database);
+#endif
                 if (autoscanDir && autoscanDir->getForceRescan())
                     isChanged = isChanged || cdsObj->getClass().empty() || cdsObj->getClass() == UPNP_CLASS_ITEM;
                 if (isChanged) {

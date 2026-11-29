@@ -514,11 +514,17 @@ std::vector<int> Script::call(
     const std::string& functionName,
     const fs::path& rootPath,
     const std::string& containerType,
-    bool& hasResult)
+    bool& hasResult,
+    std::optional<int> writablePlaylist)
 {
     hasResult = false;
+    auto pushObject = [&]() {
+        cdsObject2dukObject(obj);
+        if (writablePlaylist)
+            setIntProperty("writableContainerID", *writablePlaylist);
+    };
     // write global object used in callback functionss
-    cdsObject2dukObject(obj);
+    pushObject();
     log_debug("wrote global object {} as {}", obj != nullptr, objectName);
     duk_put_global_string(ctx, objectName.c_str());
 
@@ -533,7 +539,7 @@ std::vector<int> Script::call(
     int narg = 0;
 
     // Push obj structure onto stack
-    cdsObject2dukObject(obj);
+    pushObject();
     narg++;
 
     // Push cont structure onto stack

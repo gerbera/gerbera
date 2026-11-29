@@ -44,7 +44,8 @@ target_compile_definitions(
     PRIVATE XML_PLAYLIST_FIXTURES="${CMAKE_SOURCE_DIR}/test/scripting/fixtures/xml-playlists")
 
 if((WITH_TAGLIB OR WITH_AVCODEC) AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(testcontent PRIVATE playlist_import_test.cc test_playlist_file_classes.cc)
+    target_sources(testcontent PRIVATE playlist_import_test.cc test_playlist_file_classes.cc
+                                       test_writable_playlist.cc)
     target_compile_definitions(testcontent PRIVATE GERBERA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
     if(WITH_JS AND WITH_AVCODEC)
@@ -69,5 +70,10 @@ if(WITH_JS
                  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_playlist_updates.py
                          --binary $<TARGET_FILE:gerbera> --source-root ${CMAKE_SOURCE_DIR})
         set_tests_properties(PlaylistUpdateIntegration PROPERTIES RUN_SERIAL TRUE TIMEOUT 240)
+        add_test(
+            NAME WritablePlaylistIntegration
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_playlist_updates.py
+                    --binary $<TARGET_FILE:gerbera> --source-root ${CMAKE_SOURCE_DIR} --writable)
+        set_tests_properties(WritablePlaylistIntegration PROPERTIES RUN_SERIAL TRUE TIMEOUT 240)
     endif()
 endif()
