@@ -32,10 +32,7 @@
 
 std::size_t DictionaryOption::getEditSize() const
 {
-    if (indexMap.empty()) {
-        return 0;
-    }
-    return std::max_element(indexMap.begin(), indexMap.end(), [](const auto& a, const auto& b) { return (a.first < b.first); })->first + 1;
+    return indexMap.empty() ? 0 : indexMap.rbegin()->first + 1;
 }
 
 std::map<std::string, std::string> DictionaryOption::getDictionaryOption(bool forEdit) const
@@ -56,6 +53,25 @@ std::map<std::string, std::string> DictionaryOption::getDictionaryOption(bool fo
     return editOption;
 }
 
+// Keep the stored editor slot attached to its key when XML or built-in defaults move.
+bool DictionaryOption::bindKey(std::size_t index, const std::string& key)
+{
+    auto& slot = indexMap[index];
+    if (slot == key)
+        return !key.empty();
+    auto existing = std::find_if(indexMap.begin(), indexMap.end(), [&](const auto& entry) { return entry.second == key; });
+    if (!key.empty() && existing != indexMap.end()) {
+        slot.swap(existing->second);
+        return true;
+    }
+    if (!slot.empty())
+        indexMap[getEditSize()] = std::move(slot);
+    slot = key;
+    if (!key.empty())
+        option.try_emplace(key);
+    return false;
+}
+
 void DictionaryOption::setKey(std::size_t keyIndex, const std::string& newKey)
 {
     if (!indexMap[keyIndex].empty()) {
@@ -64,14 +80,6 @@ void DictionaryOption::setKey(std::size_t keyIndex, const std::string& newKey)
         indexMap[keyIndex] = newKey;
         if (!newKey.empty()) {
             option[newKey] = oldValue;
-        } else {
-            for (std::size_t i = getEditSize() - 1; i >= origSize; i--) {
-                if (indexMap.find(i) != indexMap.end() && indexMap[keyIndex].empty()) {
-                    option.erase(indexMap[i]);
-                } else {
-                    break;
-                }
-            }
         }
     } else if (!newKey.empty()) {
         indexMap[keyIndex] = newKey;

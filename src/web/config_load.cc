@@ -102,12 +102,13 @@ void Web::ConfigLoad::createItem(
     ConfigVal aid,
     const std::shared_ptr<ConfigSetup>& cs)
 {
-    allItems[name] = allItems.size() + 1;
+    allItems.insert(name);
     item[CONFIG_LOAD_ITEM] = name;
     item[CONFIG_LOAD_ID] = fmt::format("{:03d}", id);
     item[CONFIG_LOAD_AID] = fmt::format("{:03d}", aid);
-    if (std::any_of(dbEntries.begin(), dbEntries.end(), [=](auto&& s) { return s.item == name; })) {
-        item[CONFIG_LOAD_STATUS] = CONFIG_LOAD_SOURCE_UNCHANGED;
+    auto stored = std::find_if(dbEntries.begin(), dbEntries.end(), [&](const auto& entry) { return entry.item == name; });
+    if (stored != dbEntries.end()) {
+        item[CONFIG_LOAD_STATUS] = stored->status;
         item[CONFIG_LOAD_SOURCE] = CONFIG_LOAD_SOURCE_DATABASE;
     } else {
         item[CONFIG_LOAD_STATUS] = !cs || !cs->isDefaultValueUsed() ? CONFIG_LOAD_SOURCE_UNCHANGED : CONFIG_LOAD_SOURCE_DEFAULT;
@@ -1112,11 +1113,7 @@ void Web::ConfigLoad::writeArrays(Json::Value& values)
 void Web::ConfigLoad::updateEntriesFromDatabase(Json::Value& element, Json::Value& values)
 {
     for (auto&& entry : dbEntries) {
-        auto exItem = allItems.find(entry.item);
-        if (exItem != allItems.end()) {
-            values[exItem->second][CONFIG_LOAD_SOURCE] = CONFIG_LOAD_SOURCE_DATABASE;
-            values[exItem->second][CONFIG_LOAD_STATUS] = entry.status;
-        } else {
+        if (allItems.find(entry.item) == allItems.end()) {
             auto cs = definition->findConfigSetupByPath(entry.item, true);
             auto acs = definition->findConfigSetupByPath(entry.item, true, cs);
             if (cs) {

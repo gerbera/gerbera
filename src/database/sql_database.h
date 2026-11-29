@@ -60,7 +60,7 @@ enum class ResourceDataType;
 enum class ObjectSource;
 enum class Operation;
 
-#define DBVERSION 30
+#define DBVERSION 31
 #define STRING_LIMIT "GRBMAX"
 
 #define INTERNAL_SETTINGS_TABLE "mt_internal_setting"
@@ -171,7 +171,7 @@ public:
     /* config methods */
     std::vector<ConfigValue> getConfigValues() override;
     void removeConfigValue(const std::string& item) override;
-    void updateConfigValue(const std::string& key, const std::string& item, const std::string& value, const std::string& status = "unchanged") override;
+    void updateConfigValue(const std::string& key, const std::string& item, const std::string& value, const std::string& status = "unchanged", const std::string& originalKey = {}) override;
 
     /* clients methods */
     std::vector<ClientObservation> getClients() override;

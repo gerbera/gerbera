@@ -143,6 +143,7 @@ enum class ConfigColumn {
     Item,
     ItemValue,
     Status,
+    OriginalKey,
 };
 
 /// @brief client column ids

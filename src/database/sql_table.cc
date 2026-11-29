@@ -100,6 +100,7 @@ const std::vector<ConfigColumn> Config2Table::tableColumnOrder = {
     ConfigColumn::Item,
     ConfigColumn::ItemValue,
     ConfigColumn::Status,
+    ConfigColumn::OriginalKey,
 };
 
 const std::vector<ClientColumn> Client2Table::tableColumnOrder = {

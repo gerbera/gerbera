@@ -39,6 +39,7 @@
 #include "util/grb_fs.h"
 
 #include <chrono>
+#include <set>
 #include <vector>
 
 // forward declarations
@@ -369,7 +370,7 @@ protected:
 class ConfigLoad : public PageRequest {
 protected:
     std::vector<ConfigValue> dbEntries;
-    std::map<std::string, Json::ArrayIndex> allItems;
+    std::set<std::string> allItems;
     std::shared_ptr<ConfigDefinition> definition;
 
     bool processPageAction(Json::Value& element, const std::string& action) override;

@@ -73,7 +73,8 @@ CREATE TABLE "grb_config_value"(
     "item" varchar(255) PRIMARY KEY,
     "key" varchar(255) NOT NULL,
     "item_value" text NOT NULL,
-    "status" varchar(20) NOT NULL);
+    "status" varchar(20) NOT NULL,
+    "original_key" text);
 
 CREATE TABLE "grb_cds_resource"(
     "item_id" integer NOT NULL,
