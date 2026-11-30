@@ -79,7 +79,12 @@ private:
     void doSearch(ActionRequest& request);
 
 #ifdef HAVE_JS
-    void doCreate(ActionRequest& request, bool reference) const;
+    enum class PlaylistAction { Create,
+        Append,
+        Reorder,
+        Destroy };
+    /// @brief Handle playlist mutations using the configured write roots and client visibility.
+    void doPlaylistWrite(ActionRequest& request, PlaylistAction action) const;
     std::shared_ptr<ContentManager> content;
 #endif
 

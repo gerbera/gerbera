@@ -27,6 +27,7 @@ DC = "{http://purl.org/dc/elements/1.1/}"
 UP = "{urn:schemas-upnp-org:metadata-1-0/upnp/}"
 PLAYLIST_CLASS = "object.container.playlistContainer"
 SERVICE = "urn:schemas-upnp-org:service:ContentDirectory:1"
+REORDER = "X_gerbera.io_ReorderPlaylist"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -322,7 +323,7 @@ class Fixture:
                 names = {
                     n.text for n in ET.parse(response).findall(".//{*}action/{*}name")
                 }
-            actions = {"CreateObject", "CreateReference"}
+            actions = {"CreateObject", "CreateReference", "DestroyObject", REORDER}
             assert names & actions == (actions if paths else set()), names
             yield
         finally:
@@ -337,9 +338,25 @@ class Fixture:
             advertised = [n.text for n in node.findall(UP + "createClass")]
             assert (PLAYLIST_CLASS in advertised) == (folder in allowed), folder
 
+    def named_playlists(self, parent, title):
+        return [
+            node.get("id")
+            for node in self.browse(parent)
+            if node.findtext(DC + "title") == title
+            and node.findtext(UP + "class") == PLAYLIST_CLASS
+        ]
+
     def run_writes(self):
         title = "Grüße & Mix"
         playlist = self.playlists / (title + ".m3u8")
+        # Two occurrences of the same track carry different per-entry labels.
+        original = self.playlists / "two.m3u8"
+        header = b"#EXTM3U\r\n"
+        entries = [
+            f"#EXTINF:-1,Occurrence {i}\r\n../audio/{key.lower()}.wav\r\n".encode()
+            for i, key in enumerate(self.order, 1)
+        ]
+        original.write_bytes(header + b"".join(entries))
         nested = self.playlists / "nested"
         nested.mkdir()
         (nested / "nested.wav").write_bytes(wav_bytes("Nested track"))
@@ -389,13 +406,10 @@ class Fixture:
             assert not (self.root / playlist.name).exists()
             self.create_playlist(subdir, title)
             self.rescan()
-            named = [
-                n
-                for n in self.browse(lists)
-                if n.findtext(DC + "title") == title
-                and n.findtext(UP + "class") == PLAYLIST_CLASS
-            ]
-            assert [n.get("id") for n in named] == [playlist_id]
+            self.check_playlist_edits(
+                lists, original, header, entries, tracks["Track A"]
+            )
+            assert self.named_playlists(lists, title) == [playlist_id]
             assert [e.findtext(DC + "title") for e in self.browse(playlist_id)] == [
                 self.titles[key] for key in self.order
             ]
@@ -413,6 +427,52 @@ class Fixture:
                 playlist.read_text(encoding="utf-8").splitlines()[-1]
                 == "../audio/a.wav"
             )
+
+    def check_playlist_edits(self, parent, path, header, entries, audio_id):
+        [playlist] = wait_for(lambda: self.named_playlists(parent, path.stem))
+        children = self.browse(playlist)
+        order = [n.get("id") for n in children]
+        assert len(order) == len(set(order)) == len(entries)
+        assert children[0].get("refID") == children[2].get("refID") == audio_id
+        new_order = [order[2], order[0], order[1]]
+
+        def reorder(expected, proposed):
+            self.action(
+                REORDER,
+                dict(
+                    ContainerID=playlist,
+                    ExpectedOrder=",".join(expected),
+                    NewOrder=",".join(proposed),
+                ),
+            )
+
+        for invalid in [
+            order[:-1],
+            [order[0], order[1], order[0]],
+            [*order[:-1], audio_id],
+        ]:
+            with soap_fault("402"):
+                reorder(order, invalid)
+        assert path.read_bytes() == header + b"".join(entries)
+        reorder(order, new_order)
+        expected_bytes = header + entries[2] + entries[0] + entries[1]
+        assert path.read_bytes() == expected_bytes
+        with soap_fault("800"):
+            reorder(order, list(reversed(order)))
+        assert path.read_bytes() == expected_bytes
+        reordered = self.browse(playlist)
+        assert [n.get("id") for n in reordered] == new_order
+        assert [n.get("refID") for n in reordered] == [
+            children[i].get("refID") for i in (2, 0, 1)
+        ]
+
+        originals = {p: p.read_bytes() for p in self.files.values()}
+        with soap_fault("711"):
+            self.action("DestroyObject", {"ObjectID": audio_id})
+        self.action("DestroyObject", {"ObjectID": playlist})
+        assert not path.exists()
+        assert not self.named_playlists(parent, path.stem)
+        assert all(p.read_bytes() == data for p, data in originals.items())
 
     def assert_views(self):
         if self.playlist_root is None:

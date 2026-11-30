@@ -20,6 +20,7 @@
 #include "playlist_import_test.h"
 
 #include <future>
+#include <iterator>
 #include <stdexcept>
 #include <system_error>
 #include <vector>
@@ -123,4 +124,53 @@ TEST_F(PlaylistImportTest, WritableM3u8SerializesConcurrentAppends)
     first.get();
     second.get();
     EXPECT_EQ(readBytes(playlist), "#EXTM3U\n../track.flac\n../track.flac\n");
+}
+
+TEST_F(PlaylistImportTest, ReordersM3u8OccurrencesWithTheirMetadataAndPreservesFileBoundaries)
+{
+    const auto playlist = source / "mixed.m3u8";
+    const auto a = root / "a.mp3";
+    const auto b = root / "b.mp3";
+    const std::string header = "\xef\xbb\xbf#EXTM3U\r\n# compilation\r\n";
+    const std::string first = "#extinf:7,First A\r\n../a.mp3";
+    const std::string second = "# this belongs to B\n#EXTINF:3,B\n../b.mp3";
+    const std::string third = "#EXTINF:8,Second A\r\n../a.mp3";
+    writeBytes(playlist, header + first + "\r\n" + second + "\n" + third);
+
+    WritablePlaylist::reorder(playlist, { a, b, a }, { 2, 0, 1 });
+    EXPECT_EQ(readBytes(playlist), header + third + "\r\n" + first + "\n" + second);
+    EXPECT_THROW(WritablePlaylist::reorder(playlist, { a, b, a }, { 1, 0, 2 }), std::system_error);
+    EXPECT_THROW(WritablePlaylist::reorder(playlist, { a, a, b }, { 0, 0, 2 }), std::invalid_argument);
+    EXPECT_EQ(readBytes(playlist), header + third + "\r\n" + first + "\n" + second);
+}
+
+TEST_F(PlaylistImportTest, PlaylistEditsRollbackCatalogFailuresAndRejectUnrepresentedEntries)
+{
+    const auto playlist = source / "set.m3u8";
+    const std::string original = "#EXTM3U\none\ntwo\n# tail";
+    writeBytes(playlist, original);
+    const auto reject = [](const fs::path&) { throw std::runtime_error("catalog unavailable"); };
+    EXPECT_THROW(WritablePlaylist::reorder(playlist, { source / "one" }, { 0 }), std::system_error);
+    EXPECT_THROW(WritablePlaylist::reorder(playlist, { source / "one", source / "two" }, { 1, 0 }, reject), std::runtime_error);
+    EXPECT_EQ(readBytes(playlist), original);
+    EXPECT_THROW(WritablePlaylist::remove(playlist, reject), std::runtime_error);
+    EXPECT_EQ(readBytes(playlist), original);
+    const std::string streaming = "#EXTM3U\n#EXT-X-ENDLIST\none\n";
+    writeBytes(playlist, streaming);
+    EXPECT_THROW(WritablePlaylist::reorder(playlist, { source / "one" }, { 0 }), std::system_error);
+    EXPECT_EQ(readBytes(playlist), streaming);
+    EXPECT_EQ(std::distance(fs::directory_iterator(source), fs::directory_iterator()), 1);
+}
+
+TEST_F(PlaylistImportTest, FailedReorderDoesNotUndoAnIndependentSameLengthEdit)
+{
+    const auto playlist = source / "list.m3u8";
+    writeBytes(playlist, "one\ntwo\n");
+    EXPECT_THROW(WritablePlaylist::reorder(playlist, { source / "one", source / "two" }, { 1, 0 },
+                     [&](const fs::path& path) {
+                         writeBytes(path, "six\none\n");
+                         throw std::runtime_error("catalog unavailable");
+                     }),
+        std::runtime_error);
+    EXPECT_EQ(readBytes(playlist), "six\none\n");
 }

@@ -1912,8 +1912,7 @@ Writable Playlist Directories
    :required: false
    :default: empty
 
-Allows UPnP control points to create UTF-8 M3U8 playlists and append local library
-tracks through the ContentDirectory actions ``CreateObject`` and ``CreateReference``.
+Allows UPnP control points to create, edit and delete UTF-8 M3U8 playlists.
 Any control point with access to the service can use the enabled actions.
 The Gerbera process needs write access to each destination.
 
@@ -1931,10 +1930,42 @@ Use a single ``<add-path name="*"/>`` to allow all indexed physical directories.
 Omitting the section or leaving it empty disables the write actions.
 In PC Directory a writable folder advertises ``upnp:createClass`` for
 ``object.container.playlistContainer``. A control point can create a playlist
-there, then append a reference to an indexed local track. Use the playlist
+there with ``CreateObject``, then append a reference to an indexed local track
+with ``CreateReference``. Use the playlist
 container under its physical folder as the write destination. Virtual views
 such as All Playlists can group files with the same name from different folders.
 Gerbera stores the tracks in playback order, including repeated entries.
+
+To reorder a playlist, browse all direct children of its writable container with
+empty ``SortCriteria``. Keep the returned object ID of each entry. Two entries for
+the same track have distinct IDs. If the service description advertises
+``X_gerbera.io_ReorderPlaylist``, the client can send the following arguments in
+one request after the user finishes editing:
+
+* ``ContainerID`` identifies the writable playlist.
+* ``ExpectedOrder`` lists all entry IDs in the order originally read, separated
+  by commas.
+* ``NewOrder`` lists those same entry IDs in the desired playback order.
+
+For example, a client that reads ``41,42,43`` can send ``43,41,42`` as the new
+order. A successful request saves the order to the same M3U8 path. If another
+client changes the order first, Gerbera returns error 800. Browse the playlist
+again before retrying.
+
+Gerbera moves each local path together with its entry metadata, including
+``#EXTINF`` labels. If the indexed order no longer matches the file, the request
+fails with error 800. Error 801 means that the playlist contains entries or
+directives that Gerbera cannot safely rearrange, such as stream URLs or HLS
+tags. In both cases the original M3U8 is preserved.
+
+Reordering updates the existing file in place, keeping its ownership and access
+permissions. Gerbera flushes the file before returning success. A power loss
+during the write can interrupt it.
+
+A control point can delete the playlist by calling ``DestroyObject`` with the
+writable playlist container's ID. This removes its M3U8 file and its catalogue
+entries. The referenced music files stay in the library. Clients should ask the
+user to confirm the playlist name before sending this request.
 
 *******************
 Visible Directories

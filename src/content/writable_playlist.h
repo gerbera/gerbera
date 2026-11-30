@@ -25,6 +25,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace WritablePlaylist {
 /// @brief The callback can import the published file. An exception rolls back the write.
@@ -37,6 +38,11 @@ fs::path pathForTitle(const fs::path& directory, const std::string& title);
 fs::path create(const fs::path& directory, const std::string& title, const OnWrite& onWrite = {});
 /// @brief Append a local media path as one UTF-8 playlist entry.
 void append(const fs::path& directory, const fs::path& playlist, const fs::path& localSource, const OnWrite& onWrite = {});
+/// @brief Reorder complete M3U8 entries after matching their indexed source paths.
+void reorder(const fs::path& playlist, const std::vector<fs::path>& expected,
+    const std::vector<std::size_t>& order, const OnWrite& onWrite = {});
+/// @brief Remove the checked M3U8 after its catalog entries have been removed successfully.
+void remove(const fs::path& playlist, const OnWrite& beforeUnlink = {});
 }
 
 #endif // GERBERA_WRITABLE_PLAYLIST_H
