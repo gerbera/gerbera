@@ -94,16 +94,17 @@ jobs:
           # Remove existing package if it comes from the cache, otherwise
           # Conan will skip building it (due to --build=missing policy)
           conan remove 'gerbera/*' -c
-          set -- -pr ./conan/dev -o='gerbera/*:icu=${{ matrix.compiler.icu }}' \
-            -o='gerbera/*:postgres=${{ matrix.compiler.pq }}' -o='gerbera/*:libsystemd=${{ matrix.compiler.systemd }}' \
-            --build=missing --version dev .
           log="$RUNNER_TEMP/conan-create.log"
-          if ! conan create "$@" 2>&1 | tee "$log"; then
-            # Conan checks the archive after its own download retries have finished.
-            tail -n 3 "$log" | grep -Eq '^[[:space:]]*ConanException: sha256 hash failed for ' || exit 1
-            echo "::warning::Source archive checksum mismatch. Retrying once with the same checksum."
-            conan create "$@"
-          fi
+          declare -A retried=()
+          until conan create -pr ./conan/dev -o='gerbera/*:icu=${{ matrix.compiler.icu }}' \
+            -o='gerbera/*:postgres=${{ matrix.compiler.pq }}' -o='gerbera/*:libsystemd=${{ matrix.compiler.systemd }}' \
+            --build=missing --version dev . 2>&1 | tee "$log"; do
+            # Conan verifies each source archive after its own download retries.
+            checksum=$(tail -n 3 "$log" | awk '/ConanException: sha256 hash failed for / { if (getline && $1 == "Provided" && $2 == "hash:") print $3 }')
+            [[ $checksum =~ ^[0-9a-f]{64}$ && -z ${retried[$checksum]:-} ]] || exit 1
+            retried[$checksum]=1
+            echo "::warning::Retrying source download for SHA-256 $checksum"
+          done
       - name: cleanup
         run: |
           # Remove build directories before creating a cache.
