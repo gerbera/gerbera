@@ -89,11 +89,21 @@ jobs:
           restore-keys: |
             - ${{ runner.os }}-conan2-${{ matrix.compiler.name }}-
       - name: build and test
+        shell: bash
         run: |
           # Remove existing package if it comes from the cache, otherwise
           # Conan will skip building it (due to --build=missing policy)
           conan remove 'gerbera/*' -c
-          conan create -pr ./conan/dev -o='gerbera/*:icu=${{ matrix.compiler.icu }}' -o='gerbera/*:postgres=${{ matrix.compiler.pq }}' -o='gerbera/*:libsystemd=${{ matrix.compiler.systemd }}' --build=missing --version dev .
+          set -- -pr ./conan/dev -o='gerbera/*:icu=${{ matrix.compiler.icu }}' \
+            -o='gerbera/*:postgres=${{ matrix.compiler.pq }}' -o='gerbera/*:libsystemd=${{ matrix.compiler.systemd }}' \
+            --build=missing --version dev .
+          log="$RUNNER_TEMP/conan-create.log"
+          if ! conan create "$@" 2>&1 | tee "$log"; then
+            # Conan checks the archive after its own download retries have finished.
+            tail -n 3 "$log" | grep -Eq '^[[:space:]]*ConanException: sha256 hash failed for ' || exit 1
+            echo "::warning::Source archive checksum mismatch. Retrying once with the same checksum."
+            conan create "$@"
+          fi
       - name: cleanup
         run: |
           # Remove build directories before creating a cache.
