@@ -3399,6 +3399,7 @@ Check all streams for metadata. Expect longer import times in case of large file
       :default: ``2048``
 
       .. versionadded:: 3.0.0
+      .. versionremoved:: HEAD Subtitles are read on request, not during import.
       .. code-block:: xml
 
          subtitle-seek-size="4096"

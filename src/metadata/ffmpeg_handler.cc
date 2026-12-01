@@ -496,20 +496,21 @@ static std::vector<std::uint8_t> extractArtImage(
     return std::vector<std::uint8_t>(avEntry->value, avEntry->value + strlen(avEntry->value));
 }
 
-/// @brief Check if an embedded subtitle can be served as SRT
-static bool canExtractSubtitle([[maybe_unused]] AVCodecID codecId)
+/// @brief Check if an embedded subtitle can be served as subtitleType
+static bool canExtractSubtitle([[maybe_unused]] AVCodecID codecId, [[maybe_unused]] const char* subtitleType)
 {
 #if (LIBAVFORMAT_VERSION_INT < AV_VERSION_INT(60, 0, 0))
     return false;
 #else
-    return (codecId == AV_CODEC_ID_SUBRIP || codecId == AV_CODEC_ID_TEXT) && av_guess_format("srt", nullptr, nullptr);
+    return (codecId == AV_CODEC_ID_SUBRIP || codecId == AV_CODEC_ID_TEXT) && av_guess_format(subtitleType, nullptr, nullptr);
 #endif
 }
 
-/// @brief Extract Subtitle from media file as SRT
+/// @brief Extract Subtitle from media file as subtitleType
 static std::string extractSubtitle(
     const FfmpegObject& ffmpegObject,
-    std::size_t subtitleStreamIndex)
+    std::size_t subtitleStreamIndex,
+    [[maybe_unused]] const char* subtitleType)
 {
 #if (LIBAVFORMAT_VERSION_INT < AV_VERSION_INT(60, 0, 0))
     log_debug("extractSubtitle disabled - ffmpeg seems broken");
@@ -525,7 +526,7 @@ static std::string extractSubtitle(
 
     // Write SRT to a memory buffer
     AVFormatContext* outputCtx = nullptr;
-    if (avformat_alloc_output_context2(&outputCtx, nullptr, "srt", nullptr) < 0) {
+    if (avformat_alloc_output_context2(&outputCtx, nullptr, subtitleType, nullptr) < 0) {
         log_debug("Could not allocate srt muxer");
         return {};
     }
@@ -845,15 +846,17 @@ bool FfmpegHandler::addFfmpegResourceFields(
             break;
         }
         case AVMEDIA_TYPE_SUBTITLE: {
-            // Subtitles that can't be extracted as SRT get no resource.
+            // Subtitles that can't be extracted as subtitleType get no resource.
             // No SIZE: the request calculates the SRT.
-            if (!canExtractSubtitle(as_codecpar(st)->codec_id)) {
+            constexpr auto subtitleType = CONTENT_TYPE_SRT;
+
+            if (!canExtractSubtitle(as_codecpar(st)->codec_id, subtitleType)) {
                 break;
             }
 
             auto stResource = std::make_shared<CdsResource>(ContentHandler::FFMPEG, ResourcePurpose::Subtitle);
             item->addResource(stResource);
-            stResource->addAttribute(ResourceAttribute::TYPE, "srt");
+            stResource->addAttribute(ResourceAttribute::TYPE, subtitleType);
             stResource->addAttribute(ResourceAttribute::PROTOCOLINFO, renderProtocolInfo(MIME_TYPE_SRT_SUBTITLE));
             stResource->addOption(STREAM_NUMBER_OPTION, fmt::to_string(stream_number));
 
@@ -1012,12 +1015,12 @@ std::unique_ptr<IOHandler> FfmpegHandler::serveContent(
         AVDictionaryEntry* langEntry = av_dict_get(st->metadata, "language", nullptr, 0);
         std::string lang = (langEntry && langEntry->value) ? langEntry->value : fmt::to_string(streamIndex);
 
-        if (language == lang && canExtractSubtitle(as_codecpar(st)->codec_id)) {
-            auto subtitle = extractSubtitle(ffmpegObject, streamIndex);
+        if (language == lang && canExtractSubtitle(as_codecpar(st)->codec_id, CONTENT_TYPE_SRT)) {
+            auto subtitle = extractSubtitle(ffmpegObject, streamIndex, CONTENT_TYPE_SRT);
             if (!subtitle.empty()) {
                 auto [val, err] = ffmpegObject.sc->convert(subtitle);
                 if (!err.empty()) {
-                    log_warning("{} {}: {}", ffmpegObject.location, subtitle, err);
+                    log_warning("{} subtitle ({} bytes): {}", ffmpegObject.location, subtitle.size(), err);
                 }
 
                 {

@@ -128,7 +128,7 @@ TEST(FfmpegSubtitleTest, ImportsAndServesEmbeddedSubtitles)
     EXPECT_TRUE(subtitles.empty());
 #else
     // Import lists the embedded SubRip track only, as SRT without size, and skips the ASS track
-    ASSERT_EQ(subtitles.size(), 1);
+    ASSERT_EQ(subtitles.size(), 1u);
     auto subtitle = subtitles.front();
     EXPECT_EQ(subtitle->getHandlerType(), ContentHandler::FFMPEG);
     EXPECT_EQ(subtitle->getAttribute(ResourceAttribute::LANGUAGE), "eng");

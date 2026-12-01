@@ -67,6 +67,7 @@
 - Run Docker debug builds on native amd64 and arm64 runners
 - Seek in transcoded streams of constant bit rate
 - Serve transcoded streams to HTTP/1.0 clients
+- Speed up subtitle indexing, drop subtitle-seek-size option
 - Split XmlPlaylist into extra file
 - Stabilize import of broken files
 - Stabilize web UI tests and isolate mock response state
