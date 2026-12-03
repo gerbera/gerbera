@@ -49,10 +49,12 @@
 - Hide GetSortExtensionCapabilities from dLeyna to avoid its crash
 - Improve logging for mime and extensions
 - Increase timeouts for tests
+- Indexer: Subtitle Extraction Optimization
 - Keep sortKey for new containers
 - Let DLNA profile mappings test the color transfer (HDR)
 - Limit autoscan inotify watches to directories
 - Make Alpine package-index downloads resilient with HTTPS mirror fallback
+- Map AIFF MIME types to the built-in AIFF reader
 - Pass the client quirks to the DIDL of search results
 - Prefer Alpine CDN bootstrap with verified GitLab fallback
 - Preserve album and track IDs on display-name rescans
@@ -78,7 +80,7 @@
 - Update to cxxopts-gf81e75
 - Update to ffmpegthumbnailer 2.4.1
 - Update to fmt 12.2.1
-- Update to pupnp 22.2.5
+- Update to pupnp 22.3.0
 - Use album cover for named disc folders
 - Use fmt exception formatting
 - Wait for client grid rendering in browser tests
