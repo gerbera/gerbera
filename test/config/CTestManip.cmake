@@ -21,4 +21,8 @@
 #  $Id$
 
 set_tests_properties(${GRB_CONFIG_TESTS} PROPERTIES FIXTURES_REQUIRED GrbConfig)
+list(FIND GRB_CONFIG_TESTS "DictionaryConfigUpgrade.RestoresSavedMappingsByKey" dictionaryTest)
+if(NOT dictionaryTest EQUAL -1)
+    set_tests_properties(DictionaryConfigUpgrade.RestoresSavedMappingsByKey PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+endif()
 MESSAGE("Copying Config Fixtures")

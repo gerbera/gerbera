@@ -280,7 +280,7 @@ std::string ConfigKeyedDictionarySetup::getOriginalKey(const std::string& item, 
     return key;
 }
 
-void ConfigKeyedDictionarySetup::bindDatabaseKeys(std::vector<ConfigValue>& entries, Config& config)
+void ConfigKeyedDictionarySetup::bindDatabaseKeys(std::vector<ConfigValue>& entries, const std::shared_ptr<Config>& config)
 {
     const auto path = getUniquePath();
     originalKeys.clear();
@@ -289,8 +289,10 @@ void ConfigKeyedDictionarySetup::bindDatabaseKeys(std::vector<ConfigValue>& entr
     for (const auto& entry : entries) {
         if (entry.key == path) {
             const auto indices = extractIndexList(entry.item);
-            if (indices.size() == 1)
-                rows[indices.front()].push_back(&entry);
+            if (indices.size() == 1) {
+                auto& fields = rows.try_emplace(indices.front()).first->second;
+                fields.push_back(&entry);
+            }
         }
     }
     auto dictionary = std::static_pointer_cast<DictionaryOption>(optionValue);
@@ -313,17 +315,19 @@ void ConfigKeyedDictionarySetup::bindDatabaseKeys(std::vector<ConfigValue>& entr
                     legacyKey = field->value;
             }
         }
-        auto& key = originalKeys[index];
-        key = storedKey.empty() ? legacyKey : storedKey;
-        if (key.empty() || conflicting || !bound.insert(key).second) {
+        originalKeys[index] = storedKey.empty() ? legacyKey : storedKey;
+        auto& key = originalKeys.at(index);
+        if (key.empty() || conflicting || bound.count(key)) {
             log_warning("Cannot identify a unique original dictionary key for {}[{}]; retaining its stored edits for correction", path, index);
             key.clear();
             for (const auto* field : fields)
                 skipped.insert(field->item);
+        } else {
+            bound.insert(key);
         }
         if (!dictionary->bindKey(index, key)) {
-            config.setOrigValue(keyPath, std::string());
-            config.setOrigValue(getItemPath({ index }, { valOption }), std::string());
+            config->setOrigValue(keyPath, std::string());
+            config->setOrigValue(getItemPath({ index }, { valOption }), std::string());
         }
     }
     entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const auto& entry) { return skipped.count(entry.item); }), entries.end());

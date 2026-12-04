@@ -586,7 +586,7 @@ void ConfigManager::updateConfigFromDatabase(const std::shared_ptr<Database>& da
     log_info("Loading {} configuration items from database", values.size());
 
     for (const auto& dictionary : definition->getConfigSetupList<ConfigKeyedDictionarySetup>())
-        dictionary->bindDatabaseKeys(values, *this);
+        dictionary->bindDatabaseKeys(values, self);
 
     for (auto&& cfgValue : values) {
         try {

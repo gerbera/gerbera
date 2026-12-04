@@ -74,17 +74,15 @@ bool DictionaryOption::bindKey(std::size_t index, const std::string& key)
 
 void DictionaryOption::setKey(std::size_t keyIndex, const std::string& newKey)
 {
-    if (!indexMap[keyIndex].empty()) {
-        auto oldValue = option[indexMap[keyIndex]];
-        option.erase(indexMap[keyIndex]);
-        indexMap[keyIndex] = newKey;
-        if (!newKey.empty()) {
-            option[newKey] = oldValue;
-        }
-    } else if (!newKey.empty()) {
-        indexMap[keyIndex] = newKey;
-        option[newKey] = "";
+    auto& key = indexMap[keyIndex];
+    if (newKey.empty()) {
+        option.erase(key);
+        key.clear(); // Keep the editor slot available for reset.
+        return;
     }
+    auto old = option.extract(key);
+    key = newKey;
+    option[newKey] = old.empty() ? std::string() : std::move(old.mapped());
 }
 
 void DictionaryOption::setValue(std::size_t keyIndex, std::string value)

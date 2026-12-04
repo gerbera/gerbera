@@ -78,15 +78,15 @@ def write_config(binary, source_root, root):
     return path
 
 
-def wait_for_port(ip, port, process, timeout=60, ready=None):
+def wait_for_port(ip, port, process, timeout=60):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if process.poll() is not None:
             return False
         try:
             socket.create_connection((ip, port), timeout=1).close()
-            return ready() if ready else True
-        except (OSError, ValueError):
+            return True
+        except OSError:
             time.sleep(0.02)
     return False
 

@@ -70,11 +70,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_shutdown.py
                          --binary $<TARGET_FILE:gerbera> --source-root ${CMAKE_SOURCE_DIR})
         set_tests_properties(ShutdownDuringStartup PROPERTIES RUN_SERIAL TRUE TIMEOUT 240)
-        add_test(
-            NAME DictionaryConfigUpgrade
-            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_dictionary_config.py
-                    --binary $<TARGET_FILE:gerbera> --source-root ${CMAKE_SOURCE_DIR})
-        set_tests_properties(DictionaryConfigUpgrade PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
     endif()
 endif()
 

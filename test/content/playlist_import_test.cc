@@ -80,6 +80,7 @@ public:
 class PlaylistImportServer : public Server {
 public:
     using Server::Server;
+    using Server::getExternalUrl;
 
     void prepareContent()
     {
@@ -245,6 +246,11 @@ std::vector<std::shared_ptr<CdsObject>> PlaylistImportTest::children(int id) con
 bool PlaylistImportTest::importsIdle() const
 {
     return server->importsIdle();
+}
+
+std::string PlaylistImportTest::webUrl() const
+{
+    return server->getExternalUrl();
 }
 
 std::string PlaylistImportTest::resourceUrl(const std::shared_ptr<CdsObject>& object) const
