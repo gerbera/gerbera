@@ -26,10 +26,12 @@
 
 TEST_F(PlaylistImportTest, WritableM3u8PreservesOrderedUtf8ReferencesAndExistingBytes)
 {
-    const auto playlist = WritablePlaylist::create(source, "Grüße");
+    const auto playlist = WritablePlaylist::pathForTitle(source, "Grüße");
+    const WritablePlaylist file(source, playlist);
+    file.create();
     EXPECT_EQ(playlist, source / "Grüße.m3u8");
     EXPECT_EQ(readBytes(playlist), "#EXTM3U\n");
-    EXPECT_THROW(WritablePlaylist::create(source, "Grüße"), std::system_error);
+    EXPECT_THROW(file.create(), std::system_error);
 
     const auto media = root / "日本語.flac";
     const auto comment = source / "#recording.mp3";
@@ -37,9 +39,9 @@ TEST_F(PlaylistImportTest, WritableM3u8PreservesOrderedUtf8ReferencesAndExisting
     writeBytes(comment, "b");
     const std::string original = "#EXTM3U\r\n#existing comment";
     writeBytes(playlist, original);
-    WritablePlaylist::append(source, playlist, media);
-    WritablePlaylist::append(source, playlist, comment);
-    WritablePlaylist::append(source, playlist, media);
+    file.append(media);
+    file.append(comment);
+    file.append(media);
     EXPECT_EQ(readBytes(playlist), original + "\n../日本語.flac\n./#recording.mp3\n../日本語.flac\n");
 }
 
@@ -48,62 +50,65 @@ TEST_F(PlaylistImportTest, WritableM3u8RejectsUnrepresentableNamesAndProtectedDe
     const auto media = root / "track.flac";
     const auto external = root / "other.m3u8";
     const auto playlist = source / "list.m3u8";
+    const WritablePlaylist file(source, playlist);
     writeBytes(media, "a");
     writeBytes(external, "original");
     for (const auto& title : std::vector<std::string> { "", "..", "../other", "/other", "sub\\other", "new\nline", "new\rline", std::string("x\0y", 3), "\xc0\xaf" }) {
         SCOPED_TRACE(title);
-        EXPECT_THROW(WritablePlaylist::create(source, title), std::system_error);
+        EXPECT_THROW(WritablePlaylist::pathForTitle(source, title), std::system_error);
     }
-    EXPECT_THROW(WritablePlaylist::append(source, external, media), std::system_error);
+    EXPECT_THROW(WritablePlaylist(source, external).append(media), std::system_error);
     fs::create_symlink(external, playlist);
-    EXPECT_THROW(WritablePlaylist::create(source, "list"), std::system_error);
-    EXPECT_THROW(WritablePlaylist::append(source, playlist, media), std::system_error);
+    EXPECT_THROW(file.create(), std::system_error);
+    EXPECT_THROW(file.append(media), std::system_error);
     fs::remove(playlist);
     fs::create_hard_link(external, playlist);
-    EXPECT_THROW(WritablePlaylist::append(source, playlist, media), std::system_error);
+    EXPECT_THROW(file.append(media), std::system_error);
     EXPECT_EQ(readBytes(external), "original");
     fs::remove(playlist);
     fs::create_directory(playlist);
-    EXPECT_THROW(WritablePlaylist::append(source, playlist, media), std::system_error);
+    EXPECT_THROW(file.append(media), std::system_error);
     fs::create_directory_symlink(source, root / "alias");
-    EXPECT_THROW(WritablePlaylist::create(root / "alias", "redirected"), std::system_error);
+    EXPECT_THROW(WritablePlaylist(root / "alias", root / "alias/redirected.m3u8").create(), std::system_error);
     EXPECT_FALSE(fs::exists(source / "redirected.m3u8"));
 }
 
 TEST_F(PlaylistImportTest, WritableM3u8LeavesMalformedFilesAndUnsupportedSourcesUntouched)
 {
     const auto playlist = source / "list.m3u8";
+    const WritablePlaylist file(source, playlist);
     const auto media = root / "track.flac";
     writeBytes(media, "a");
     for (const auto& original : std::vector<std::string> { "\xff", std::string("one\0two", 7) }) {
         writeBytes(playlist, original);
-        EXPECT_THROW(WritablePlaylist::append(source, playlist, media), std::runtime_error);
+        EXPECT_THROW(file.append(media), std::runtime_error);
         EXPECT_EQ(readBytes(playlist), original);
     }
     writeBytes(playlist, "#EXTM3U\n");
     for (const auto& invalid : { root / "one\ntwo", root / "one\rtwo", root / "track " }) {
         writeBytes(invalid, "a");
-        EXPECT_THROW(WritablePlaylist::append(source, playlist, invalid), std::system_error);
+        EXPECT_THROW(file.append(invalid), std::system_error);
     }
     fs::create_symlink(media, root / "link.flac");
-    EXPECT_THROW(WritablePlaylist::append(source, playlist, root / "link.flac"), std::system_error);
-    EXPECT_THROW(WritablePlaylist::append(source, playlist, playlist), std::system_error);
-    EXPECT_THROW(WritablePlaylist::append(source, playlist, root), std::system_error);
+    EXPECT_THROW(file.append(root / "link.flac"), std::system_error);
+    EXPECT_THROW(file.append(playlist), std::system_error);
+    EXPECT_THROW(file.append(root), std::system_error);
     EXPECT_EQ(readBytes(playlist), "#EXTM3U\n");
 }
 
 TEST_F(PlaylistImportTest, WritableM3u8RollsBackFailedCatalogUpdates)
 {
     const auto playlist = source / "list.m3u8";
+    const WritablePlaylist file(source, playlist);
     const auto media = root / "track.flac";
     writeBytes(media, "a");
     auto reject = [](const fs::path&) { throw std::runtime_error("catalog unavailable"); };
-    EXPECT_THROW(WritablePlaylist::create(source, "list", reject), std::runtime_error);
+    EXPECT_THROW(file.create(reject), std::runtime_error);
     EXPECT_FALSE(fs::exists(playlist));
 
     const std::string original = "#EXTM3U\r\nfirst.flac";
     writeBytes(playlist, original);
-    EXPECT_THROW(WritablePlaylist::append(source, playlist, media, [&](const fs::path& path) {
+    EXPECT_THROW(file.append(media, [&](const fs::path& path) {
         EXPECT_EQ(path, playlist);
         EXPECT_EQ(readBytes(path), original + "\n../track.flac\n");
         reject(path);
@@ -114,10 +119,12 @@ TEST_F(PlaylistImportTest, WritableM3u8RollsBackFailedCatalogUpdates)
 
 TEST_F(PlaylistImportTest, WritableM3u8SerializesConcurrentAppends)
 {
-    const auto playlist = WritablePlaylist::create(source, "list");
+    const auto playlist = source / "list.m3u8";
+    const WritablePlaylist file(source, playlist);
+    file.create();
     const auto media = root / "track.flac";
     writeBytes(media, "a");
-    auto append = [&]() { WritablePlaylist::append(source, playlist, media); };
+    auto append = [&]() { file.append(media); };
     auto first = std::async(std::launch::async, append);
     auto second = std::async(std::launch::async, append);
     first.get();

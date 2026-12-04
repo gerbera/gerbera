@@ -1,0 +1,219 @@
+/*GRB*
+    Gerbera - https://gerbera.io/
+
+    Copyright (C) 2026 Gerbera Contributors
+
+    Gerbera is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 2
+    as published by the Free Software Foundation.
+
+    Gerbera is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Gerbera.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "writable_playlist_test.h"
+
+#include "upnp/upnp_common.h"
+#include "upnp/xml_builder.h"
+
+#include <algorithm>
+#include <stdexcept>
+
+void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths)
+{
+    stop();
+    auto rootNode = document.document_element();
+    rootNode.child("server").child("webroot").text() = (fs::path(GERBERA_SOURCE_DIR) / "web").c_str();
+    auto imports = rootNode.child("import");
+    imports.remove_child("writable-playlist-directories");
+    auto section = imports.append_child("writable-playlist-directories");
+    for (const auto& path : paths)
+        section.append_child("add-path").append_attribute("name") = path.c_str();
+    start("grb");
+
+    pugi::xml_document scpd;
+    const auto bytes = httpRequest(serverUrl() + "/upnp" UPNP_DESC_CDS_SCPD_URL);
+    if (!scpd.load_string(bytes.c_str()))
+        throw std::runtime_error("Invalid ContentDirectory service description");
+    for (const auto* name : { "CreateObject", "CreateReference" }) {
+        const auto actions = scpd.document_element().child("actionList");
+        EXPECT_EQ(std::any_of(actions.begin(), actions.end(), [name](auto child) { return child.child_value("name") == std::string(name); }),
+            !paths.empty())
+            << name;
+    }
+}
+
+pugi::xml_document WritablePlaylistTest::action(const char* name, const std::map<std::string, std::string>& params, int fault) const
+{
+    pugi::xml_document envelope;
+    auto soap = envelope.append_child("s:Envelope");
+    soap.append_attribute("xmlns:s") = "http://schemas.xmlsoap.org/soap/envelope/";
+    auto command = soap.append_child("s:Body").append_child((std::string("u:") + name).c_str());
+    command.append_attribute("xmlns:u") = UPNP_DESC_CDS_SERVICE_TYPE;
+    for (const auto& [key, value] : params)
+        command.append_child(key.c_str()).text() = value.c_str();
+    auto bytes = httpRequest(serverUrl() + UPNP_DESC_CDS_CONTROL_URL,
+        { "Content-Type: text/xml; charset=utf-8", std::string("SOAPAction: \"") + UPNP_DESC_CDS_SERVICE_TYPE + "#" + name + "\"" },
+        UpnpXMLBuilder::printXml(envelope), fault ? 500 : 200);
+    pugi::xml_document reply;
+    if (!reply.load_string(bytes.c_str()))
+        throw std::runtime_error("Invalid SOAP response: " + bytes);
+    if (fault)
+        EXPECT_EQ(reply.select_node("//*[local-name()='errorCode']").node().text().as_int(), fault) << bytes;
+    pugi::xml_document result;
+    result.append_copy(reply.select_node("//*[local-name()='Body']").node().first_child());
+    return result;
+}
+
+pugi::xml_document WritablePlaylistTest::browse(const std::string& id, bool metadata) const
+{
+    const auto response = action("Browse", { { "ObjectID", id }, { "BrowseFlag", metadata ? "BrowseMetadata" : "BrowseDirectChildren" }, { "Filter", "*" }, { "StartingIndex", "0" }, { "RequestedCount", "0" }, { "SortCriteria", "" } });
+    pugi::xml_document didl;
+    if (!didl.load_string(response.document_element().child_value("Result")))
+        throw std::runtime_error("Invalid Browse result for object " + id);
+    return didl;
+}
+
+std::string WritablePlaylistTest::create(const std::string& parent, const std::string& title, int fault) const
+{
+    pugi::xml_document elements;
+    auto didl = elements.append_child("DIDL-Lite");
+    didl.append_attribute("xmlns") = UPNP_XML_DIDL_LITE_NAMESPACE;
+    didl.append_attribute("xmlns:dc") = UPNP_XML_DC_NAMESPACE;
+    didl.append_attribute("xmlns:upnp") = UPNP_XML_UPNP_NAMESPACE;
+    auto container = didl.append_child("container");
+    container.append_attribute("id") = "";
+    container.append_attribute("parentID") = parent.c_str();
+    container.append_attribute("restricted") = "0";
+    container.append_child("dc:title").text() = title.c_str();
+    container.append_child("upnp:class").text() = UPNP_CLASS_PLAYLIST_CONTAINER;
+    const auto response = action("CreateObject", { { "ContainerID", parent }, { "Elements", UpnpXMLBuilder::printXml(didl) } }, fault);
+    if (fault)
+        return {};
+    auto id = std::string(response.document_element().child_value("ObjectID"));
+    pugi::xml_document created;
+    if (!created.load_string(response.document_element().child_value("Result")))
+        throw std::runtime_error("Invalid CreateObject result");
+    auto obj = created.document_element().child("container");
+    EXPECT_EQ(obj.attribute("id").value(), id);
+    EXPECT_EQ(obj.attribute("parentID").value(), parent);
+    EXPECT_STREQ(obj.child_value("upnp:class"), UPNP_CLASS_PLAYLIST_CONTAINER);
+    EXPECT_STREQ(obj.child_value("dc:title"), title.c_str());
+    EXPECT_FALSE(browse(id).document_element().first_child());
+    return id;
+}
+
+std::string WritablePlaylistTest::append(const std::string& parent, const std::string& item, int fault) const
+{
+    auto response = action("CreateReference", { { "ContainerID", parent }, { "ObjectID", item } }, fault);
+    if (fault)
+        return {};
+    const std::string id = response.document_element().child_value("NewID");
+    const auto metadata = browse(id, true);
+    auto entry = metadata.document_element().child("item");
+    auto original = browse(item, true);
+    EXPECT_NE(id, item);
+    EXPECT_EQ(entry.attribute("parentID").value(), parent);
+    EXPECT_STREQ(entry.attribute("refID").value(), original.document_element().child("item").attribute("refID").as_string(item.c_str()));
+    return id;
+}
+
+TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
+{
+    const auto audio = source / "audio";
+    const auto lists = source / "playlists";
+    const auto nested = lists / "nested";
+    const auto a = audio / "a.wav";
+    const auto b = audio / "b.wav";
+    const auto n = nested / "nested.wav";
+    writeWave(a, "Track A");
+    writeWave(b, "Track B");
+    writeWave(n, "Nested track");
+    startWith({});
+    ASSERT_TRUE(waitFor([&] { return database->findObjectByPath(a, "") && database->findObjectByPath(b, "")
+                                  && database->findObjectByPath(n, "") && importsIdle(); }, "indexed media"));
+
+    auto objectID = [&](const fs::path& path) {
+        auto object = database->findObjectByPath(path, "");
+        if (!object)
+            throw std::runtime_error("Missing indexed test path: " + path.string());
+        return std::to_string(object->getID());
+    };
+    const auto music = objectID(audio);
+    const auto parent = objectID(lists);
+    const auto sub = objectID(nested);
+    const auto scanRoot = database->findObjectByPath(source, "");
+    ASSERT_TRUE(scanRoot);
+    const auto ancestor = std::to_string(scanRoot->getParentID());
+    const auto trackA = objectID(a);
+    const auto trackB = objectID(b);
+    auto scope = [&](const std::vector<std::string>& writable) {
+        for (const auto& id : { music, parent, sub, ancestor }) {
+            SCOPED_TRACE(id);
+            auto result = browse(id, true);
+            auto folder = result.document_element().child("container");
+            ASSERT_TRUE(folder);
+            const bool allowed = std::find(writable.begin(), writable.end(), id) != writable.end();
+            EXPECT_EQ(folder.attribute("restricted").as_bool(), !allowed);
+            EXPECT_EQ(std::string(folder.child_value("upnp:createClass")), allowed ? UPNP_CLASS_PLAYLIST_CONTAINER : "");
+        }
+    };
+    const std::string title = "Grüße & Mix";
+    const auto path = lists / (title + ".m3u8");
+    scope({});
+    create(parent, title, 401);
+    EXPECT_FALSE(fs::exists(path));
+
+    startWith({ lists });
+    scope({ parent });
+    create(sub, title, 713);
+    EXPECT_FALSE(fs::exists(nested / path.filename()));
+    auto playlist = create(parent, title);
+    EXPECT_EQ(readBytes(path), "#EXTM3U\n");
+    append(playlist, trackA);
+    append(playlist, trackB);
+    append(playlist, trackA);
+
+    startWith({ lists, audio });
+    scope({ parent, music });
+    auto other = create(music, title);
+    auto entries = browse(playlist);
+    auto second = entries.document_element().child("item").next_sibling("item");
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second.attribute("refID").value(), trackB);
+    append(other, second.attribute("id").value());
+    EXPECT_EQ(readBytes(audio / path.filename()), "#EXTM3U\nb.wav\n");
+
+    startWith({ "*" });
+    scope({ parent, music, sub });
+    create(ancestor, title, 713);
+    EXPECT_FALSE(fs::exists(root / path.filename()));
+    create(sub, title);
+    const auto scan = content->getAutoscanDirectory(source);
+    ASSERT_TRUE(scan);
+    content->rescanDirectory(scan, scan->getObjectID(), source, false);
+    ASSERT_TRUE(waitFor([&] { return importsIdle(); }, "completed rescan"));
+    auto files = browse(parent);
+    std::vector<std::string> containers;
+    for (auto item : files.document_element().children("container")) {
+        if (item.child_value("dc:title") == title && std::string(item.child_value("upnp:class")) == UPNP_CLASS_PLAYLIST_CONTAINER)
+            containers.emplace_back(item.attribute("id").value());
+    }
+    EXPECT_EQ(containers, std::vector<std::string> { playlist });
+    entries = browse(playlist);
+    std::vector<std::string> order;
+    for (auto item : entries.document_element().children("item"))
+        order.emplace_back(item.child_value("dc:title"));
+    EXPECT_EQ(order, (std::vector<std::string> { "Track A", "Track B", "Track A" }));
+    const std::string expected = "#EXTM3U\n../audio/a.wav\n../audio/b.wav\n../audio/a.wav\n";
+    EXPECT_EQ(readBytes(path), expected);
+
+    startWith({});
+    append(playlist, trackB, 401);
+    EXPECT_EQ(readBytes(path), expected);
+}

@@ -37,6 +37,11 @@
 #include "util/logger.h"
 #include "util/tools.h"
 
+#ifdef HAVE_JS
+#include "content/writable_playlist_catalog.h"
+#include "context.h"
+#endif
+
 #include <sstream>
 
 UpnpDescHandler::UpnpDescHandler(const std::shared_ptr<Content>& content, const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder, const std::shared_ptr<Quirks>& quirks)
@@ -99,7 +104,7 @@ std::string UpnpDescHandler::getServiceDescription(const std::string& path, cons
     const bool dynamic = useDynamicDescription && quirks;
 #ifdef HAVE_JS
     const bool writable = endswith(path, UPNP_DESC_CDS_SCPD_URL)
-        && !config->getArrayOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES).empty();
+        && context->getWritablePlaylists()->isEnabled();
     if (!dynamic && !writable)
 #else
     if (!dynamic)

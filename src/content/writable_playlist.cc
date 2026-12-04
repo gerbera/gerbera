@@ -81,15 +81,20 @@ bool validLine(const std::string& text)
     return !text.empty() && text.find_first_of("\r\n\0", 0, 3) == std::string::npos && isUtf8(text);
 }
 
-void writePlaylist(const fs::path& directory, const fs::path& playlist, std::string data,
-    bool create, const WritablePlaylist::OnWrite& onWrite)
+} // namespace
+
+WritablePlaylist::WritablePlaylist(const fs::path& directory, fs::path playlist)
+    : playlist(std::move(playlist))
+{
+    if (!isPlaylistPath(directory, this->playlist))
+        throw std::system_error(std::make_error_code(std::errc::permission_denied), "Expected an M3U8 in the writable playlist directory");
+}
+
+void WritablePlaylist::write(std::string data, bool create, const OnWrite& onWrite) const
 {
     const auto name = playlist.filename();
-    if (!WritablePlaylist::isPlaylistPath(directory, playlist))
-        throw std::system_error(std::make_error_code(std::errc::permission_denied), "Expected an M3U8 in the writable playlist directory");
-
     const std::lock_guard lock(playlistMutex);
-    Descriptor parent(directory);
+    Descriptor parent(playlist.parent_path());
     Descriptor file(::openat(parent.fd, name.c_str(), O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (create ? O_CREAT | O_EXCL : 0), 0666));
     struct stat original { };
     if (::fstat(file.fd, &original) < 0)
@@ -138,7 +143,6 @@ void writePlaylist(const fs::path& directory, const fs::path& playlist, std::str
         throw;
     }
 }
-} // namespace
 
 bool WritablePlaylist::isPlaylistPath(const fs::path& directory, const fs::path& playlist)
 {
@@ -154,23 +158,21 @@ fs::path WritablePlaylist::pathForTitle(const fs::path& directory, const std::st
     return directory / (title + ".m3u8");
 }
 
-fs::path WritablePlaylist::create(const fs::path& directory, const std::string& title, const OnWrite& onWrite)
+void WritablePlaylist::create(const OnWrite& onWrite) const
 {
-    const auto playlist = pathForTitle(directory, title);
-    writePlaylist(directory, playlist, "#EXTM3U\n", true, onWrite);
-    return playlist;
+    write("#EXTM3U\n", true, onWrite);
 }
 
-void WritablePlaylist::append(const fs::path& directory, const fs::path& playlist, const fs::path& localSource, const OnWrite& onWrite)
+void WritablePlaylist::append(const fs::path& localSource, const OnWrite& onWrite) const
 {
     std::error_code ec;
     if (!localSource.is_absolute() || !validLine(localSource.string()) || !isRegularFile(localSource, ec) || fs::canonical(localSource) != localSource || localSource == playlist)
         throw std::system_error(std::make_error_code(std::errc::invalid_argument), "Expected an indexed local media file");
-    auto line = localSource.lexically_relative(directory).generic_string();
+    auto line = localSource.lexically_relative(playlist.parent_path()).generic_string();
     if (line.empty() || std::isspace(static_cast<unsigned char>(line.back())))
         throw std::system_error(std::make_error_code(std::errc::invalid_argument), "Unrepresentable M3U8 media path");
     if (line.front() == '#' || std::isspace(static_cast<unsigned char>(line.front())) || line.compare(0, 3, "\xef\xbb\xbf") == 0)
         line.insert(0, "./");
     line += '\n';
-    writePlaylist(directory, playlist, std::move(line), false, onWrite);
+    write(std::move(line), false, onWrite);
 }

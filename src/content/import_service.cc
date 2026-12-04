@@ -781,7 +781,7 @@ void ImportService::createItems(
                 auto isChanged = settings.refreshExisting || (settings.changedObject && settings.changedObject->getID() == cdsObj->getID())
                     || stateEntry->getMTime() != cdsObj->getMTime() || cdsObj->getLocation().string() != dirEntry.path().string();
 #ifdef HAVE_JS
-                isChanged = isChanged || WritablePlaylist::needsLayoutRefresh(config, cdsObj, database);
+                isChanged = isChanged || context->getWritablePlaylists()->needsLayoutRefresh(*cdsObj);
 #endif
                 if (autoscanDir && autoscanDir->getForceRescan())
                     isChanged = isChanged || cdsObj->getClass().empty() || cdsObj->getClass() == UPNP_CLASS_ITEM;

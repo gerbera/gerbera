@@ -26,17 +26,22 @@
 #include <functional>
 #include <string>
 
-namespace WritablePlaylist {
-/// @brief The callback can import the published file. An exception rolls back the write.
-using OnWrite = std::function<void(const fs::path&)>;
-/// @brief Check the filename and direct parent of an M3U8.
-bool isPlaylistPath(const fs::path& directory, const fs::path& playlist);
-/// @brief Map a single playlist title to its destination filename.
-fs::path pathForTitle(const fs::path& directory, const std::string& title);
-/// @brief Create an empty playlist without overwriting an existing file.
-fs::path create(const fs::path& directory, const std::string& title, const OnWrite& onWrite = {});
-/// @brief Append a local media path as one UTF-8 playlist entry.
-void append(const fs::path& directory, const fs::path& playlist, const fs::path& localSource, const OnWrite& onWrite = {});
-}
+/// @brief One M3U8 file in an authorized directory.
+class WritablePlaylist {
+public:
+    using OnWrite = std::function<void(const fs::path&)>;
+
+    WritablePlaylist(const fs::path& directory, fs::path playlist);
+    static bool isPlaylistPath(const fs::path& directory, const fs::path& playlist);
+    static fs::path pathForTitle(const fs::path& directory, const std::string& title);
+
+    /// @brief An import callback that throws rolls back the file operation.
+    void create(const OnWrite& onWrite = {}) const;
+    void append(const fs::path& localSource, const OnWrite& onWrite = {}) const;
+
+private:
+    fs::path playlist;
+    void write(std::string data, bool create, const OnWrite& onWrite) const;
+};
 
 #endif // GERBERA_WRITABLE_PLAYLIST_H

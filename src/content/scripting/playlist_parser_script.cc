@@ -43,6 +43,7 @@
 #include "content/autoscan_setting.h"
 #include "content/content.h"
 #include "content/writable_playlist_catalog.h"
+#include "context.h"
 #include "database/database.h"
 #include "exceptions.h"
 #include "script_property.h"
@@ -268,7 +269,7 @@ std::vector<int> PlaylistParserScript::processPlaylistObject(
     xmlPlaylist.reset();
     std::vector<int> result;
     try {
-        const auto writableContainer = WritablePlaylist::reconcileContainer(config, item, database);
+        const auto writableContainer = content->getContext()->getWritablePlaylists()->reconcileContainer(*item);
         if (xmlPlaylistType != xmlPlaylistTypes.end()) {
             xmlPlaylist = XmlPlaylist::create(xmlPlaylistType->second, [this](const std::string& href, const fs::path& source) {
                 if (currentTask && !currentTask->isValid())

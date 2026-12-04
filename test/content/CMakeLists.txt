@@ -48,6 +48,10 @@ if((WITH_TAGLIB OR WITH_AVCODEC) AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
                                        test_writable_playlist.cc)
     target_compile_definitions(testcontent PRIVATE GERBERA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
+    if(WITH_JS AND WITH_CURL)
+        target_sources(testcontent PRIVATE test_writable_playlist_service.cc)
+    endif()
+
     if(WITH_JS AND WITH_AVCODEC)
         target_sources(testcontent PRIVATE test_xml_playlist_import.cc test_asx_import.cc
                                            test_inotify_import.cc)
@@ -70,10 +74,5 @@ if(WITH_JS
                  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_playlist_updates.py
                          --binary $<TARGET_FILE:gerbera> --source-root ${CMAKE_SOURCE_DIR})
         set_tests_properties(PlaylistUpdateIntegration PROPERTIES RUN_SERIAL TRUE TIMEOUT 240)
-        add_test(
-            NAME WritablePlaylistIntegration
-            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_playlist_updates.py
-                    --binary $<TARGET_FILE:gerbera> --source-root ${CMAKE_SOURCE_DIR} --writable)
-        set_tests_properties(WritablePlaylistIntegration PROPERTIES RUN_SERIAL TRUE TIMEOUT 240)
     endif()
 endif()

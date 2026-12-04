@@ -118,6 +118,9 @@ UpnpXMLBuilder::UpnpXMLBuilder(
     : config(context->getConfig())
     , database(context->getDatabase())
     , definition(context->getDefinition())
+#ifdef HAVE_JS
+    , writablePlaylists(context->getWritablePlaylists())
+#endif
     , virtualURL(std::move(virtualUrl))
 {
     for (auto&& entry : this->config->getArrayOption(ConfigVal::IMPORT_RESOURCES_ORDER)) {
@@ -208,6 +211,30 @@ std::vector<std::string> UpnpXMLBuilder::addPropertyList(
         }
     }
     return propNames;
+}
+
+std::string UpnpXMLBuilder::renderDidl(const std::vector<std::shared_ptr<CdsObject>>& objects,
+    const std::vector<std::string>& filter, int stringLimit, const std::shared_ptr<Quirks>& quirks, bool pvSubtitles) const
+{
+    pugi::xml_document didl;
+    if (!quirks || !quirks->hasFlag(Quirk::NoXmlDeclaration)) {
+        auto decl = didl.prepend_child(pugi::node_declaration);
+        decl.append_attribute("version") = "1.0";
+        decl.append_attribute("encoding") = "UTF-8";
+    }
+    auto root = didl.append_child("DIDL-Lite");
+    root.append_attribute(UPNP_XML_DIDL_LITE_NAMESPACE_ATTR) = UPNP_XML_DIDL_LITE_NAMESPACE;
+    root.append_attribute(UPNP_XML_DC_NAMESPACE_ATTR) = UPNP_XML_DC_NAMESPACE;
+    root.append_attribute(UPNP_XML_UPNP_NAMESPACE_ATTR) = UPNP_XML_UPNP_NAMESPACE;
+    if (!quirks || !quirks->hasFlag(Quirk::NoSecNamespace))
+        root.append_attribute(UPNP_XML_SEC_NAMESPACE_ATTR) = UPNP_XML_SEC_NAMESPACE;
+    if (pvSubtitles && (!quirks || quirks->hasFlag(Quirk::PvSubtitles)))
+        root.append_attribute("xmlns:pv") = "http://www.pv.com/pvns/";
+
+    const int limit = quirks && quirks->getStringLimit() >= 0 ? quirks->getStringLimit() : stringLimit;
+    for (const auto& object : objects)
+        renderObject(object, filter, limit, root, quirks);
+    return printXml(didl, "", quirks && quirks->hasFlag(Quirk::StrictXML) ? pugi::format_no_escapes : 0);
 }
 
 std::string UpnpXMLBuilder::printXml(const pugi::xml_node& entry, const char* indent, int flags)
@@ -393,10 +420,10 @@ void UpnpXMLBuilder::renderObject(
     result.append_child(UPNP_SEARCH_CLASS).append_child(pugi::node_pcdata).set_value(upnpClass.c_str());
 
 #ifdef HAVE_JS
-    if (!config->getArrayOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES).empty()) {
+    if (writablePlaylists->isEnabled()) {
         if (obj->isContainer()) {
-            const bool root = WritablePlaylist::isRoot(config, obj, database);
-            const auto source = root ? obj : WritablePlaylist::source(config, obj, database);
+            const bool root = writablePlaylists->isRoot(*obj);
+            const auto source = root ? obj : writablePlaylists->source(*obj);
             if (source && (!quirks || quirks->isVisible(source->getLocation()))) {
                 result.attribute("restricted") = "0";
                 if (root && (allObjProps || std::any_of(filter.begin(), filter.end(), [](const auto& property) {

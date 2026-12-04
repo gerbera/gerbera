@@ -17,7 +17,6 @@ import struct
 import subprocess
 import tempfile
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 import wave
@@ -25,7 +24,6 @@ import xml.etree.ElementTree as ET
 
 DC = "{http://purl.org/dc/elements/1.1/}"
 UP = "{urn:schemas-upnp-org:metadata-1-0/upnp/}"
-PLAYLIST_CLASS = "object.container.playlistContainer"
 SERVICE = "urn:schemas-upnp-org:service:ContentDirectory:1"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -57,16 +55,6 @@ def wait_for(check, timeout=20):
             last = error
         time.sleep(0.15)
     raise AssertionError(f"Timed out: {last}")
-
-
-@contextlib.contextmanager
-def soap_fault(code):
-    try:
-        yield
-    except urllib.error.HTTPError as error:
-        assert ET.fromstring(error.read()).findtext(".//{*}errorCode") == code
-    else:
-        raise AssertionError(f"Expected ContentDirectory error {code}")
 
 
 class Fixture:
@@ -119,7 +107,9 @@ class Fixture:
             return node
 
         set_value("server/home", root)
-        set_value("server/webroot", args.source_root / "web")
+        web = root / "web"
+        web.mkdir()
+        set_value("server/webroot", web)
         set_value("server/storage/sqlite3/database-file", root / "db.sqlite")
         set_value(
             "server/storage/sqlite3/init-sql-file",
@@ -206,7 +196,7 @@ class Fixture:
         assert result.get("success"), result
         return result
 
-    def action(self, action, params):
+    def soap(self, action, params):
         envelope = ET.Element("{http://schemas.xmlsoap.org/soap/envelope/}Envelope")
         body = ET.SubElement(
             envelope, "{http://schemas.xmlsoap.org/soap/envelope/}Body"
@@ -223,10 +213,7 @@ class Fixture:
             },
         )
         with HTTP.open(request, timeout=5) as response:
-            return ET.fromstring(response.read())
-
-    def soap(self, action, params):
-        result = self.action(action, params).findtext(".//Result")
+            result = ET.fromstring(response.read()).findtext(".//Result")
         return list(ET.fromstring(result))
 
     def search(self, container, criteria):
@@ -259,161 +246,6 @@ class Fixture:
         items = self.search(2, 'upnp:class derivedfrom "object.item.audioItem"')
         return {x.findtext(DC + "title"): x.get("id") for x in items}
 
-    def metadata(self, oid):
-        return self.soap(
-            "Browse",
-            dict(
-                ObjectID=oid,
-                BrowseFlag="BrowseMetadata",
-                Filter="*",
-                StartingIndex=0,
-                RequestedCount=1,
-                SortCriteria="",
-            ),
-        )[0]
-
-    def create_playlist(self, parent, title):
-        didl = "{urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/}"
-        root = ET.Element(didl + "DIDL-Lite")
-        node = ET.SubElement(
-            root, didl + "container", id="", parentID=parent, restricted="0"
-        )
-        ET.SubElement(node, DC + "title").text = title
-        ET.SubElement(node, UP + "class").text = PLAYLIST_CLASS
-        result = self.action(
-            "CreateObject",
-            {"ContainerID": parent, "Elements": ET.tostring(root, encoding="unicode")},
-        )
-        pid = result.findtext(".//ObjectID")
-        created = ET.fromstring(result.findtext(".//Result"))[0]
-        assert (
-            created.get("id"),
-            created.get("parentID"),
-            created.findtext(UP + "class"),
-        ) == (pid, parent, PLAYLIST_CLASS)
-        assert self.browse(pid) == []
-        return pid
-
-    def append_track(self, playlist, track):
-        result = self.action(
-            "CreateReference", {"ContainerID": playlist, "ObjectID": track}
-        )
-        entry = self.metadata(result.findtext(".//NewID"))
-        assert entry.get("id") != track
-        original = self.metadata(track).get("refID", track)
-        assert (entry.get("parentID"), entry.get("refID")) == (playlist, original)
-
-    @contextlib.contextmanager
-    def writing_in(self, *paths):
-        # Keep the same indexed library across restarts to exercise policy changes.
-        config = ET.parse(self.config)
-        ns = config.getroot().tag.split("}")[0] + "}"
-        parent = config.find(ns + "import")
-        section = parent.find(ns + "writable-playlist-directories")
-        if section is None:
-            section = ET.SubElement(parent, ns + "writable-playlist-directories")
-        section.clear()
-        for path in paths:
-            ET.SubElement(section, ns + "add-path", name=str(path))
-        config.write(self.config, encoding="utf-8", xml_declaration=True)
-        try:
-            self.start()
-            with HTTP.open(self.host + "/upnp/cds.xml", timeout=5) as response:
-                names = {
-                    n.text for n in ET.parse(response).findall(".//{*}action/{*}name")
-                }
-            actions = {"CreateObject", "CreateReference"}
-            assert names & actions == (actions if paths else set()), names
-            yield
-        finally:
-            self.stop()
-
-    def check_write_scope(self, folders, allowed):
-        for folder, object_id in folders.items():
-            node = self.metadata(object_id)
-            assert (node.get("restricted") in ("0", "false")) == (
-                folder in allowed
-            ), folder
-            advertised = [n.text for n in node.findall(UP + "createClass")]
-            assert (PLAYLIST_CLASS in advertised) == (folder in allowed), folder
-
-    def run_writes(self):
-        title = "Grüße & Mix"
-        playlist = self.playlists / (title + ".m3u8")
-        nested = self.playlists / "nested"
-        nested.mkdir()
-        (nested / "nested.wav").write_bytes(wav_bytes("Nested track"))
-        with self.writing_in():
-            wait_for(lambda: len(self.sources()) == 3)
-            tracks = self.sources()
-            audio = self.metadata(tracks["Track A"]).get("parentID")
-            subdir = self.metadata(tracks["Nested track"]).get("parentID")
-            lists = self.metadata(subdir).get("parentID")
-            scan_root = self.metadata(audio).get("parentID")
-            ancestor = self.metadata(scan_root).get("parentID")
-            folders = {
-                self.audio: audio,
-                self.playlists: lists,
-                nested: subdir,
-                self.root: ancestor,
-            }
-            self.check_write_scope(folders, [])
-            with soap_fault("401"):
-                self.create_playlist(lists, title)
-            assert not playlist.exists()
-
-        with self.writing_in(self.playlists):
-            self.check_write_scope(folders, [self.playlists])
-            with soap_fault("713"):
-                self.create_playlist(subdir, title)
-            assert not (nested / playlist.name).exists()
-            playlist_id = self.create_playlist(lists, title)
-            assert playlist.read_bytes() == b"#EXTM3U\n"
-            for key in self.order:
-                self.append_track(playlist_id, tracks[self.titles[key]])
-
-        with self.writing_in(self.playlists, self.audio):
-            self.check_write_scope(folders, [self.playlists, self.audio])
-            other = self.create_playlist(audio, title)
-            playing = self.browse(playlist_id)[1]
-            assert playing.get("refID") == tracks["Track B"]
-            self.append_track(other, playing.get("id"))
-            assert (self.audio / playlist.name).read_text(
-                encoding="utf-8"
-            ).splitlines() == ["#EXTM3U", "b.wav"]
-
-        with self.writing_in("*"):
-            self.check_write_scope(folders, [self.playlists, self.audio, nested])
-            with soap_fault("713"):
-                self.create_playlist(ancestor, title)
-            assert not (self.root / playlist.name).exists()
-            self.create_playlist(subdir, title)
-            self.rescan()
-            named = [
-                n
-                for n in self.browse(lists)
-                if n.findtext(DC + "title") == title
-                and n.findtext(UP + "class") == PLAYLIST_CLASS
-            ]
-            assert [n.get("id") for n in named] == [playlist_id]
-            assert [e.findtext(DC + "title") for e in self.browse(playlist_id)] == [
-                self.titles[key] for key in self.order
-            ]
-            assert playlist.read_text(encoding="utf-8").splitlines() == [
-                "#EXTM3U",
-                "../audio/a.wav",
-                "../audio/b.wav",
-                "../audio/a.wav",
-            ]
-
-        with self.writing_in():
-            with soap_fault("401"):
-                self.append_track(playlist_id, tracks["Track B"])
-            assert (
-                playlist.read_text(encoding="utf-8").splitlines()[-1]
-                == "../audio/a.wav"
-            )
-
     def assert_views(self):
         if self.playlist_root is None:
             found = self.search(
@@ -421,13 +253,23 @@ class Fixture:
             )
             if not found:
                 return False
-            parent = self.metadata(found[0].get("parentID"))
+            parent = self.soap(
+                "Browse",
+                dict(
+                    ObjectID=found[0].get("parentID"),
+                    BrowseFlag="BrowseMetadata",
+                    Filter="*",
+                    StartingIndex=0,
+                    RequestedCount=1,
+                    SortCriteria="",
+                ),
+            )[0]
             self.playlist_root = parent.get("parentID")
         pending = [self.playlist_root]
         views = []
         while pending:
             for node in self.browse(pending.pop()):
-                if node.findtext(UP + "class") == PLAYLIST_CLASS:
+                if node.findtext(UP + "class") == "object.container.playlistContainer":
                     views.append(node)
                 elif node.tag.endswith("}container"):
                     pending.append(node.get("id"))
@@ -660,7 +502,6 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--work-directory", type=Path)
     parser.add_argument("--debug", action="store_true")
-    parser.add_argument("--writable", action="store_true")
     args = parser.parse_args()
     results = {}
     workspace = (
@@ -670,9 +511,6 @@ def main():
     )
     with workspace as work:
         Path(work).mkdir(parents=True, exist_ok=True)
-        if args.writable:
-            Fixture(args, Path(work), "grb").run_writes()
-            return
         for mode in ("mt", "grb"):
             root = Path(work) / mode
             root.mkdir()

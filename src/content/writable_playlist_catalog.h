@@ -21,6 +21,8 @@
 #ifndef __WRITABLE_PLAYLIST_CATALOG_H__
 #define __WRITABLE_PLAYLIST_CATALOG_H__
 
+#include "util/grb_fs.h"
+
 #include <memory>
 #include <optional>
 
@@ -28,15 +30,30 @@ class CdsObject;
 class Config;
 class Database;
 
-namespace WritablePlaylist {
-/// @brief Whether the physical folder can receive a new playlist.
-bool isRoot(const std::shared_ptr<Config>& config, const std::shared_ptr<CdsObject>& object, const std::shared_ptr<Database>& database);
-/// @brief Whether a configuration change requires reimporting this unchanged file.
-bool needsLayoutRefresh(const std::shared_ptr<Config>& config, const std::shared_ptr<CdsObject>& file, const std::shared_ptr<Database>& database);
-/// @brief Maintain the linked playlist container in the source file's physical folder.
-std::optional<int> reconcileContainer(const std::shared_ptr<Config>& config, const std::shared_ptr<CdsObject>& file, const std::shared_ptr<Database>& database);
-/// @brief Resolve a writable playlist view to its indexed M3U8 file.
-std::shared_ptr<CdsObject> source(const std::shared_ptr<Config>& config, const std::shared_ptr<CdsObject>& container, const std::shared_ptr<Database>& database);
-}
+/// @brief Coordinates writable playlist views with their indexed files and configured directories.
+class WritablePlaylistCatalog {
+public:
+    WritablePlaylistCatalog(std::shared_ptr<Config> config, std::shared_ptr<Database> database);
+
+    bool isEnabled() const;
+    bool isRoot(const CdsObject& object) const;
+    bool needsLayoutRefresh(const CdsObject& file) const;
+    std::optional<int> reconcileContainer(const CdsObject& file) const;
+    /// @brief Resolve a writable playlist view to its indexed M3U8 file.
+    std::shared_ptr<CdsObject> source(const CdsObject& container) const;
+    /// @brief Look up the playlist view linked to a physical file.
+    std::shared_ptr<CdsObject> findContainer(int fileID) const;
+
+private:
+    enum class DirectoryPermission { None,
+        Explicit,
+        All };
+
+    DirectoryPermission directoryPermission(const fs::path& directory) const;
+    bool canEditFile(const fs::path& path) const;
+
+    std::shared_ptr<Config> config;
+    std::shared_ptr<Database> database;
+};
 
 #endif
