@@ -325,7 +325,7 @@ protected:
     AutoscanScanMode scriptScanMode;
     std::shared_ptr<CdsObject> importWritablePlaylist(const fs::path& path);
     /// @brief Resolve a physical playlist container again under the playlist import lock.
-    std::shared_ptr<CdsObject> writablePlaylist(const std::shared_ptr<CdsObject>& parent) const;
+    std::shared_ptr<CdsObject> writablePlaylist(int containerID) const;
     std::mutex playlistImportMutex;
 #endif
 

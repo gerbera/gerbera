@@ -79,6 +79,7 @@ public:
 
 class PlaylistImportServer : public Server {
 public:
+    using Server::getVirtualUrl;
     using Server::Server;
 
     void prepareContent()
@@ -258,10 +259,25 @@ std::string PlaylistImportTest::resourceUrl(const std::shared_ptr<CdsObject>& ob
 std::string PlaylistImportTest::resourceBytes(const std::shared_ptr<CdsObject>& object) const
 {
 #ifdef HAVE_CURL
+    return httpRequest(resourceUrl(object));
+#else
+    static_cast<void>(object);
+    throw std::runtime_error("The separately named HTTP resource test requires HAVE_CURL");
+#endif
+}
+
+#ifdef HAVE_CURL
+std::string PlaylistImportTest::serverUrl() const
+{
+    return server->getVirtualUrl();
+}
+
+std::string PlaylistImportTest::httpRequest(const std::string& url, const std::vector<std::string>& headers,
+    const std::string& body, long expectedStatus)
+{
     const std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> reader(curl_easy_init(), curl_easy_cleanup);
     if (!reader)
-        throw std::runtime_error("Could not initialise HTTP media resource request");
-    const auto url = resourceUrl(object);
+        throw std::runtime_error("Could not initialise HTTP request");
     std::string result;
     const auto write = +[](char* data, std::size_t size, std::size_t count, void* output) noexcept -> std::size_t {
         try {
@@ -277,19 +293,27 @@ std::string PlaylistImportTest::resourceBytes(const std::shared_ptr<CdsObject>& 
         || curl_easy_setopt(reader.get(), CURLOPT_TIMEOUT, 5L) != CURLE_OK
         || curl_easy_setopt(reader.get(), CURLOPT_WRITEFUNCTION, write) != CURLE_OK
         || curl_easy_setopt(reader.get(), CURLOPT_WRITEDATA, &result) != CURLE_OK)
-        throw std::runtime_error("Could not configure HTTP media resource request");
+        throw std::runtime_error("Could not configure HTTP request");
+    std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> requestHeaders(nullptr, curl_slist_free_all);
+    for (const auto& header : headers) {
+        auto* list = curl_slist_append(requestHeaders.get(), header.c_str());
+        if (!list)
+            throw std::runtime_error("Could not allocate HTTP request header");
+        requestHeaders.release();
+        requestHeaders.reset(list);
+    }
+    if (curl_easy_setopt(reader.get(), CURLOPT_HTTPHEADER, requestHeaders.get()) != CURLE_OK
+        || (!body.empty() && curl_easy_setopt(reader.get(), CURLOPT_POSTFIELDS, body.c_str()) != CURLE_OK))
+        throw std::runtime_error("Could not configure HTTP request");
     const auto status = curl_easy_perform(reader.get());
     if (status != CURLE_OK)
-        throw std::runtime_error("HTTP media resource read failed: " + std::string(curl_easy_strerror(status)));
+        throw std::runtime_error("HTTP read failed: " + std::string(curl_easy_strerror(status)));
     long response = 0;
-    if (curl_easy_getinfo(reader.get(), CURLINFO_RESPONSE_CODE, &response) != CURLE_OK || response != 200)
-        throw std::runtime_error("HTTP media resource response: " + std::to_string(response));
+    if (curl_easy_getinfo(reader.get(), CURLINFO_RESPONSE_CODE, &response) != CURLE_OK || response != expectedStatus)
+        throw std::runtime_error("HTTP response: " + std::to_string(response));
     return result;
-#else
-    static_cast<void>(object);
-    throw std::runtime_error("The separately named HTTP resource test requires HAVE_CURL");
-#endif
 }
+#endif
 
 static void appendWaveNumber(std::string& bytes, std::uint32_t value, unsigned int width)
 {

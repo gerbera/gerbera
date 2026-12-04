@@ -42,7 +42,6 @@
 class CdsObject;
 class ContentManager;
 class Database;
-class Quirks;
 
 /// @brief This class is responsible for the UPnP Content Directory Service operations.
 ///
@@ -60,7 +59,8 @@ private:
 
     /// @brief All strings in the XML will be cut at this length.
     int stringLimit {};
-    int getStringLimit(const std::shared_ptr<Quirks>& quirks) const;
+    void setBrowseResponse(ActionRequest& request, const std::vector<std::shared_ptr<CdsObject>>& objects,
+        const std::string& filter, int totalMatches) const;
 
     /// @brief UPnP standard defined action: Browse()
     /// @param request Incoming ActionRequest.
@@ -83,7 +83,7 @@ private:
         Append,
         Reorder,
         Destroy };
-    /// @brief Handle playlist mutations using the configured write roots and client visibility.
+    class PlaylistWriteRequest;
     void doPlaylistWrite(ActionRequest& request, PlaylistAction action) const;
     std::shared_ptr<ContentManager> content;
 #endif
