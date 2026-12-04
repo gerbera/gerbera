@@ -21,14 +21,13 @@
 
 #include "config/config_setup.h"
 #include "database/sql_database.h"
-#include "upnp/compat.h"
 #include "upnp/xml_builder.h"
 #include "util/tools.h"
 #include "util/url_utils.h"
 #include "web/web_request_handler.h"
 
 #include <algorithm>
-#include <cstdlib>
+#include <exception>
 #include <fmt/format.h>
 #include <gtest/gtest.h>
 #include <initializer_list>
@@ -52,27 +51,19 @@ protected:
     {
         if (!sid.empty())
             params.emplace(Web::SID, sid);
-        const auto url = fmt::format("{}/{}?{}", webUrl(), CONTENT_UI_HANDLER, URLUtils::dictEncode(params));
+        const auto target = fmt::format("/{}?{}", CONTENT_UI_HANDLER, URLUtils::dictEncode(params));
         std::string body;
-#ifdef USING_NPUPNP
-        std::string contentType;
-        const int status = UpnpDownloadUrlItem(url, body, contentType);
-#else
-        char* buffer = nullptr;
-        char contentType[LINE_SIZE] {};
-        const int status = UpnpDownloadUrlItem(url.c_str(), &buffer, contentType);
-        const std::unique_ptr<char, decltype(&std::free)> downloaded(buffer, std::free);
-        if (downloaded)
-            body = downloaded.get();
-#endif
-        if (status != UPNP_E_SUCCESS)
-            throw std::runtime_error(fmt::format("Config request failed: {}", status));
-        std::istringstream input(body);
-        Json::Value result;
-        input >> result;
-        if (!result["success"].asBool())
-            throw std::runtime_error(result["error"]["text"].asString());
-        return result;
+        try {
+            body = webResponse(target);
+            std::istringstream input(body);
+            Json::Value result;
+            input >> result;
+            if (!result["success"].asBool())
+                throw std::runtime_error(result["error"]["text"].asString());
+            return result;
+        } catch (const std::exception& error) {
+            throw std::runtime_error(fmt::format("{} failed ({} response bytes): {}", params.at("req_type"), body.size(), error.what()));
+        }
     }
 
     void openEditor(const Mappings& mappings)
