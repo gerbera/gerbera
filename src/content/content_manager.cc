@@ -1513,7 +1513,7 @@ void ContentManager::addTask(std::shared_ptr<GenericTask> task, bool lowPriority
 }
 
 #ifdef HAVE_JS
-std::shared_ptr<CdsObject> ContentManager::importWritablePlaylist(const fs::path& path)
+std::shared_ptr<CdsObject> ContentManager::importWritablePlaylist(const fs::path& path, std::unordered_set<int>* deferredRemovals)
 {
     AutoScanSetting settings;
     settings.adir = findAutoscanDirectory(path);
@@ -1522,6 +1522,7 @@ std::shared_ptr<CdsObject> ContentManager::importWritablePlaylist(const fs::path
     settings.recursive = false;
     settings.refreshExisting = true;
     settings.requirePlaylistLayout = true;
+    settings.deferredPlaylistRemovals = deferredRemovals;
     auto playlist = addFile(fs::directory_entry(path), settings);
     if (!playlist)
         throw std::runtime_error("Writable playlist could not be imported");
@@ -1610,7 +1611,7 @@ int ContentManager::appendPlaylistReference(const std::shared_ptr<CdsObject>& pa
     return id;
 }
 
-void ContentManager::reorderPlaylist(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<int>& desired)
+void ContentManager::updatePlaylist(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<int>& desired, bool allowRemoval)
 {
     const auto lock = std::scoped_lock(playlistImportMutex, nameUpdateMutex);
     const auto playlist = writablePlaylist(parent->getID());
@@ -1639,13 +1640,12 @@ void ContentManager::reorderPlaylist(const std::shared_ptr<CdsObject>& parent, c
         order.push_back(position->second);
         positions.erase(position);
     }
-    if (!positions.empty())
+    if (!allowRemoval && !positions.empty())
         throw std::invalid_argument("Incomplete playlist order");
 
     // Preserve each occurrence ID, including repeated references to the same track.
-    auto setPosition = [&](std::size_t index, std::size_t position) {
+    auto setPosition = [&](std::size_t index, int number) {
         auto entry = std::static_pointer_cast<CdsItem>(entries[index]);
-        auto number = static_cast<int>(position + 1);
         if (entry->getTrackNumber() != number) {
             entry->setTrackNumber(number);
             database->updateObject(entry, nullptr);
@@ -1657,18 +1657,24 @@ void ContentManager::reorderPlaylist(const std::shared_ptr<CdsObject>& parent, c
             if (expected == desired)
                 return;
             published = true;
+            // An omitted duplicate must not match a retained occurrence moving into its slot.
+            for (const auto& position : positions)
+                setPosition(position.second, 0);
             for (std::size_t i = 0; i < order.size(); ++i)
-                setPosition(order[i], i);
-            importWritablePlaylist(written);
-            const auto imported = database->browse(browse);
+                setPosition(order[i], static_cast<int>(i + 1));
+            std::unordered_set<int> obsolete;
+            importWritablePlaylist(written, &obsolete);
+            auto imported = database->browse(browse);
+            imported.erase(std::remove_if(imported.begin(), imported.end(), [&](const auto& entry) { return obsolete.count(entry->getID()); }), imported.end());
             if (!std::equal(imported.begin(), imported.end(), desired.begin(), desired.end(), [](const auto& entry, int id) { return entry->getID() == id; }))
-                throw std::runtime_error("Reordered playlist could not be imported");
+                throw std::runtime_error("Edited playlist could not be imported");
+            database->removeObjects(obsolete, false);
         });
     } catch (...) {
         // Reconcile from the surviving file after a failed synchronous catalog update.
         if (published) {
             for (std::size_t i = 0; i < entries.size(); ++i)
-                setPosition(i, i);
+                setPosition(i, static_cast<int>(i + 1));
             importWritablePlaylist(path);
         }
         throw;

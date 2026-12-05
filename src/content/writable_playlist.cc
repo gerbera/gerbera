@@ -83,6 +83,11 @@ bool validLine(const std::string& text)
     return !text.empty() && text.find_first_of("\r\n\0", 0, 3) == std::string::npos && isUtf8(text);
 }
 
+[[noreturn]] void playlistChanged()
+{
+    throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Playlist changed; browse it again");
+}
+
 /// @brief Hold the directory and checked playlist open throughout a ContentDirectory mutation.
 class OpenPlaylist {
 public:
@@ -105,9 +110,9 @@ public:
             && current.st_nlink == 1 && current.st_size == size;
     }
 
-    std::string read() const
+    std::string read(std::size_t size) const
     {
-        std::string data(original.st_size, '\0');
+        std::string data(size, '\0');
         std::size_t offset = 0;
         while (offset < data.size()) {
             auto n = ::pread(file.fd, data.data() + offset, data.size() - offset, offset);
@@ -124,7 +129,7 @@ public:
 
     bool matches(const std::string& data) const
     {
-        return matches(static_cast<off_t>(data.size())) && read() == data;
+        return matches(static_cast<off_t>(data.size())) && read(data.size()) == data;
     }
 
     void remove() const
@@ -137,7 +142,7 @@ public:
     off_t size() const { return original.st_size; }
 
     /// @brief Track completed bytes so a short write can be undone without overwriting an outside edit.
-    void overwrite(std::string_view bytes, std::size_t& completed) const
+    void overwrite(const std::string& before, const std::string& bytes, std::size_t& completed, off_t& length) const
     {
         while (completed < bytes.size()) {
             auto n = ::pwrite(file.fd, bytes.data() + completed, bytes.size() - completed, completed);
@@ -146,6 +151,15 @@ public:
             if (n <= 0)
                 throw std::system_error(n < 0 ? errno : EIO, std::generic_category(), "Write playlist entries");
             completed += n;
+        }
+        const auto newSize = static_cast<off_t>(bytes.size());
+        if (newSize < length) {
+            // Validate the untouched suffix before discarding it, including any external append.
+            if (!matches(bytes + before.substr(bytes.size())))
+                playlistChanged();
+            if (::ftruncate(file.fd, newSize) < 0)
+                throw std::system_error(errno, std::generic_category(), "Resize playlist");
+            length = newSize;
         }
         if (::fsync(file.fd) < 0)
             throw std::system_error(errno, std::generic_category(), "Flush playlist entries");
@@ -157,11 +171,6 @@ private:
     Descriptor file;
     struct stat original { };
 };
-
-[[noreturn]] void playlistChanged()
-{
-    throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Playlist changed; browse it again");
-}
 
 [[noreturn]] void unsupportedPlaylist()
 {
@@ -260,8 +269,6 @@ std::string WritablePlaylist::reorderedEntries(const std::string& data,
 {
     const auto directory = playlist.parent_path();
     const std::string_view bytes(data);
-    if (expected.size() != order.size())
-        throw std::invalid_argument("Incomplete playlist order");
     if (bytes.find('\0') != std::string_view::npos || !isUtf8(data))
         unsupportedPlaylist();
 
@@ -303,13 +310,14 @@ std::string WritablePlaylist::reorderedEntries(const std::string& data,
         playlistChanged();
 
     std::string result(bytes.substr(0, headerEnd));
-    std::vector<bool> used(order.size());
+    std::vector<bool> used(entries.size());
     for (std::size_t i = 0; i < order.size(); ++i) {
         auto idx = order[i];
         if (idx >= entries.size() || used[idx])
-            throw std::invalid_argument("Expected a permutation of all playlist entries");
+            throw std::invalid_argument("Unknown or repeated playlist entry");
         used[idx] = true;
-        result.append(entries[idx].text).append(entries[i].ending);
+        const auto& ending = i + 1 == order.size() ? entries.back().ending : entries[i].ending;
+        result.append(entries[idx].text).append(ending);
     }
     result.append(bytes.substr(start));
     return result;
@@ -320,14 +328,15 @@ void WritablePlaylist::reorder(const std::vector<fs::path>& expected,
 {
     const std::lock_guard lock(playlistMutex);
     OpenPlaylist target(playlist, O_RDWR);
-    const auto original = target.read();
+    const auto original = target.read(target.size());
     const auto revised = reorderedEntries(original, expected, order);
     if (!target.matches(original))
         playlistChanged();
     std::size_t written = 0;
+    auto length = target.size();
     try {
         if (original != revised)
-            target.overwrite(revised, written);
+            target.overwrite(original, revised, written, length);
         if (!target.matches(revised))
             playlistChanged();
         if (onWrite)
@@ -335,13 +344,13 @@ void WritablePlaylist::reorder(const std::vector<fs::path>& expected,
         if (!target.matches(revised))
             playlistChanged();
     } catch (...) {
-        // Only undo our own prefix; another writer may have changed the same inode.
-        if (written && target.matches(target.size())) {
-            const auto current = target.read();
-            if (current.compare(0, written, revised, 0, written) == 0
-                && current.compare(written, std::string::npos, original, written) == 0) {
+        // A failed write may have replaced only a prefix, or already truncated the file.
+        if (written || length != target.size()) {
+            auto partial = original.substr(0, length);
+            partial.replace(0, written, revised, 0, written);
+            if (target.matches(partial)) {
                 std::size_t restored = 0;
-                target.overwrite(std::string_view(original).substr(0, written), restored);
+                target.overwrite(partial, original, restored, length);
             }
         }
         throw;
@@ -352,7 +361,7 @@ void WritablePlaylist::remove(const OnWrite& beforeUnlink) const
 {
     const std::lock_guard lock(playlistMutex);
     OpenPlaylist target(playlist, O_RDWR);
-    const auto original = target.read();
+    const auto original = target.read(target.size());
     if (beforeUnlink)
         beforeUnlink(playlist);
     if (!target.matches(original))

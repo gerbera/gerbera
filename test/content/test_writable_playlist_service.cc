@@ -41,7 +41,7 @@ void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths)
     const auto bytes = httpRequest(serverUrl() + "/upnp" UPNP_DESC_CDS_SCPD_URL);
     if (!scpd.load_string(bytes.c_str()))
         throw std::runtime_error("Invalid ContentDirectory service description");
-    for (const auto* name : { "CreateObject", "CreateReference", "DestroyObject", "X_gerbera.io_ReorderPlaylist" }) {
+    for (const auto* name : { "CreateObject", "CreateReference", "DestroyObject", "X_gerbera.io_ReorderPlaylist", "X_gerbera.io_UpdatePlaylist" }) {
         const auto actions = scpd.document_element().child("actionList");
         EXPECT_EQ(std::any_of(actions.begin(), actions.end(), [name](auto child) { return child.child_value("name") == std::string(name); }),
             !paths.empty())
@@ -244,9 +244,14 @@ TEST_F(WritablePlaylistTest, ReordersAndDestroysOnlyWritablePlaylistOccurrences)
     const auto scripts = root / "js";
     writeBytes(scripts / "reject-order.js", R"js(
 var addStandardPlaylistItem = addPlaylistItem;
+var firstEntry;
 addPlaylistItem = function(title, location, entry, chain, position) {
+    if (position === 1)
+        firstEntry = entry.title;
     if (position === 2 && entry.title === 'Occurrence 3')
         throw new Error('Rejected playlist order');
+    if (position === 2 && firstEntry === 'Occurrence 2' && entry.title === 'Occurrence 1')
+        return false;
     return addStandardPlaylistItem.apply(this, arguments);
 };
 )js");
@@ -288,12 +293,16 @@ addPlaylistItem = function(title, location, entry, chain, position) {
     EXPECT_NE(order[1], order[2]);
     EXPECT_NE(order[0], order[2]);
     const std::vector<std::string> desired { order[2], order[0], order[1] };
-    auto reorder = [&](const std::vector<std::string>& expected, const std::vector<std::string>& proposed, int fault = 0) {
-        action("X_gerbera.io_ReorderPlaylist", { { "ContainerID", playlist }, { "ExpectedOrder", fmt::format("{}", fmt::join(expected, ",")) }, { "NewOrder", fmt::format("{}", fmt::join(proposed, ",")) } }, fault);
+    auto edit = [&](const char* name, const std::vector<std::string>& expected, const std::vector<std::string>& proposed, int fault = 0) {
+        action(name, { { "ContainerID", playlist }, { "ExpectedOrder", fmt::format("{}", fmt::join(expected, ",")) }, { "NewOrder", fmt::format("{}", fmt::join(proposed, ",")) } }, fault);
     };
-    reorder(order, { order[0], order[1] }, 402);
-    reorder(order, { order[0], order[1], order[0] }, 402);
-    reorder(order, { order[0], order[1], aID }, 402);
+    const auto* reorder = "X_gerbera.io_ReorderPlaylist";
+    const auto* update = "X_gerbera.io_UpdatePlaylist";
+    edit(reorder, order, { order[0], order[1] }, 402);
+    edit(reorder, order, { order[0], order[1], order[0] }, 402);
+    edit(reorder, order, { order[0], order[1], aID }, 402);
+    edit(update, order, { order[0], order[0] }, 402);
+    edit(update, order, { aID }, 402);
     EXPECT_EQ(readBytes(path), original);
 
     const auto playlistFile = database->findObjectByPath(path, "");
@@ -304,20 +313,43 @@ addPlaylistItem = function(title, location, entry, chain, position) {
     const auto virtualPlaylist = std::to_string(*view);
     const auto virtualEntries = occurrences(virtualPlaylist);
     ASSERT_EQ(virtualEntries.size(), entries.size());
-    reorder(order, { order[1], order[2], order[0] }, 501);
+    edit(reorder, order, { order[1], order[2], order[0] }, 501);
+    edit(update, order, { order[1], order[2] }, 501);
+    edit(update, order, { order[1], order[0] }, 501);
     EXPECT_EQ(readBytes(path), original);
     EXPECT_EQ(occurrences(playlist), entries);
     EXPECT_EQ(occurrences(virtualPlaylist), virtualEntries);
 
-    reorder(order, desired);
+    edit(reorder, order, desired);
     const auto revised = header + third + first + second;
     EXPECT_EQ(readBytes(path), revised);
-    reorder(order, { order[2], order[1], order[0] }, 800);
+    edit(reorder, order, { order[2], order[1], order[0] }, 800);
+    edit(update, order, {}, 800);
     EXPECT_EQ(readBytes(path), revised);
     const std::vector expectedEntries { entries[2], entries[0], entries[1] };
     EXPECT_EQ(occurrences(playlist), expectedEntries);
 
     action("DestroyObject", { { "ObjectID", aID } }, 711);
+    const auto reorderedView = occurrences(virtualPlaylist);
+    ASSERT_EQ(reorderedView.size(), entries.size());
+    action("DestroyObject", { { "ObjectID", reorderedView.front().first } }, 711);
+    const auto item = browse(order[0], true);
+    EXPECT_STREQ(item.document_element().child("item").attribute("restricted").value(), "0");
+    edit(reorder, desired, order);
+    edit(update, order, { order[2], order[1] });
+    EXPECT_EQ(readBytes(path), header + third + second);
+    EXPECT_EQ(occurrences(playlist), (std::vector { entries[2], entries[1] }));
+    action("DestroyObject", { { "ObjectID", order[0] } }, 701);
+    action("DestroyObject", { { "ObjectID", order[2] } });
+    EXPECT_EQ(readBytes(path), header + second);
+    EXPECT_EQ(occurrences(playlist), (std::vector { entries[1] }));
+    edit(update, { order[1] }, {});
+    EXPECT_EQ(readBytes(path), header);
+    EXPECT_TRUE(occurrences(playlist).empty());
+    EXPECT_EQ(namedPlaylists(parent, "two"), playlists);
+    edit(update, {}, {});
+    EXPECT_EQ(readBytes(a), audioA);
+    EXPECT_EQ(readBytes(b), audioB);
     action("DestroyObject", { { "ObjectID", playlist } });
     EXPECT_FALSE(fs::exists(path));
     EXPECT_TRUE(namedPlaylists(parent, "two").empty());

@@ -42,6 +42,8 @@ public:
     std::optional<int> reconcileContainer(const CdsObject& file) const;
     /// @brief Resolve a writable playlist view to its indexed M3U8 file.
     std::shared_ptr<CdsObject> source(const CdsObject& container) const;
+    /// @brief Identify the containing playlist of a local media occurrence.
+    std::shared_ptr<CdsObject> occurrenceParent(const CdsObject& item) const;
     /// @brief Look up the playlist view linked to a physical file.
     std::shared_ptr<CdsObject> findContainer(int fileID) const;
 

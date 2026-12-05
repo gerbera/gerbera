@@ -75,4 +75,24 @@
          </argument>
       </argumentList>
    </action>
+   <action>
+      <name>X_gerbera.io_UpdatePlaylist</name>
+      <argumentList>
+         <argument>
+            <name>ContainerID</name>
+            <direction>in</direction>
+            <relatedStateVariable>A_ARG_TYPE_ObjectID</relatedStateVariable>
+         </argument>
+         <argument>
+            <name>ExpectedOrder</name>
+            <direction>in</direction>
+            <relatedStateVariable>A_ARG_TYPE_Result</relatedStateVariable>
+         </argument>
+         <argument>
+            <name>NewOrder</name>
+            <direction>in</direction>
+            <relatedStateVariable>A_ARG_TYPE_Result</relatedStateVariable>
+         </argument>
+      </argumentList>
+   </action>
 </actionList>

@@ -127,6 +127,18 @@ std::shared_ptr<CdsObject> WritablePlaylistCatalog::source(const CdsObject& cont
     }
 }
 
+std::shared_ptr<CdsObject> WritablePlaylistCatalog::occurrenceParent(const CdsObject& item) const
+{
+    if (item.getEntryType() != CdsEntryType::VirtualItem || item.getRefID() <= CDS_ID_ROOT
+        || item.getMetaData(MetadataFields::M_CONTENT_CLASS) != UPNP_CLASS_PLAYLIST_ITEM)
+        return {};
+    try {
+        return database->loadObject(item.getParentID());
+    } catch (const ObjectNotFoundException&) {
+        return {};
+    }
+}
+
 std::optional<int> WritablePlaylistCatalog::reconcileContainer(const CdsObject& file) const
 {
     auto existing = findContainer(file.getID());

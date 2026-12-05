@@ -279,7 +279,7 @@ private:
         const std::string& contentType,
         bool reconcileExisting);
     /// @return Whether the requested playlist was parsed, or no playlist was required.
-    bool fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task, const fs::path& requiredPlaylist);
+    bool fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task, const fs::path& requiredPlaylist, std::unordered_set<int>* deferredRemovals);
     void updateFanArt(const std::shared_ptr<StateCache>& stateCache, bool isDir);
     /// @brief Select and store artwork for a container using the configured source order.
     void assignMediaArtwork(
@@ -365,7 +365,8 @@ public:
         const std::shared_ptr<ContentState>& state,
         std::shared_ptr<CdsObject> object,
         const std::shared_ptr<CdsContainer>& parent,
-        const std::shared_ptr<GenericTask>& task);
+        const std::shared_ptr<GenericTask>& task,
+        std::unordered_set<int>* deferredRemovals = nullptr);
 
     /// @brief check whether file is hiddem
     bool isHiddenFile(

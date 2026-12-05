@@ -30,6 +30,7 @@
 #include "util/grb_fs.h"
 
 #include <memory>
+#include <unordered_set>
 #include <vector>
 
 class AutoscanDirectory;
@@ -45,6 +46,8 @@ public:
     bool async = true;
     bool refreshExisting = false;
     bool requirePlaylistLayout = false;
+    /// A synchronous playlist edit validates the imported order before deleting obsolete entries.
+    std::unordered_set<int>* deferredPlaylistRemovals = nullptr;
     std::shared_ptr<AutoscanDirectory> adir;
     std::shared_ptr<CdsObject> changedObject;
     std::vector<std::string> resourcePatterns;

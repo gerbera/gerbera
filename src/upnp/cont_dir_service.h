@@ -82,6 +82,7 @@ private:
     enum class PlaylistAction { Create,
         Append,
         Reorder,
+        Update,
         Destroy };
     class PlaylistWriteRequest;
     void doPlaylistWrite(ActionRequest& request, PlaylistAction action) const;

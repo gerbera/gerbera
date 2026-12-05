@@ -476,7 +476,7 @@ std::shared_ptr<CdsObject> ImportService::doImport(
         createContainers(stateCache, CDS_ID_FS_ROOT, settings);
         createItems(stateCache, settings);
         updateFanArt(stateCache, isDir);
-        const bool layoutComplete = fillLayout(stateCache, task, settings.requirePlaylistLayout ? location : fs::path {});
+        const bool layoutComplete = fillLayout(stateCache, task, settings.requirePlaylistLayout ? location : fs::path {}, settings.deferredPlaylistRemovals);
 
         // update currentContent
         for (auto&& [itemPath, stateEntry] : stateCache->contentStateCache) {
@@ -961,7 +961,7 @@ void ImportService::updateSingleItem(
 bool ImportService::fillLayout(
     const std::shared_ptr<StateCache>& stateCache,
     const std::shared_ptr<GenericTask>& task,
-    const fs::path& requiredPlaylist)
+    const fs::path& requiredPlaylist, std::unordered_set<int>* deferredRemovals)
 {
     bool complete = requiredPlaylist.empty();
 #ifdef HAVE_JS
@@ -971,7 +971,8 @@ bool ImportService::fillLayout(
         if (!stateEntry || stateEntry->getState() != ImportState::Created)
             continue;
         stateEntry->setState(ImportState::Loaded);
-        if (fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task) && contPath == requiredPlaylist)
+        const bool required = contPath == requiredPlaylist;
+        if (fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task, required ? deferredRemovals : nullptr) && required)
             complete = true;
 #ifdef HAVE_JS
         if (stateEntry->getObject()->isMediaItem()) {
@@ -1001,7 +1002,8 @@ bool ImportService::fillSingleLayout(
     const std::shared_ptr<ContentState>& state,
     std::shared_ptr<CdsObject> object,
     const std::shared_ptr<CdsContainer>& parent,
-    const std::shared_ptr<GenericTask>& task)
+    const std::shared_ptr<GenericTask>& task,
+    [[maybe_unused]] std::unordered_set<int>* deferredRemovals)
 {
     std::shared_ptr<CdsObject> cdsObject = state ? state->getObject() : std::move(object);
     log_debug("cds {}, layout {}, autoscanDir {}", !!cdsObject, !!layout, !!autoscanDir);
@@ -1028,12 +1030,16 @@ bool ImportService::fillSingleLayout(
                     bool hasResult = false;
                     auto current = playlistParserScript->processPlaylistObject(cdsObject, task, rootPath, hasResult);
                     if (hasResult) {
-                        for (int id : previous) {
-                            if (std::find(current.begin(), current.end(), id) == current.end())
+                        for (int id : current)
+                            previous.erase(id);
+                        if (deferredRemovals) {
+                            *deferredRemovals = std::move(previous);
+                        } else {
+                            for (int id : previous)
                                 database->removeObject(id, "", false);
                         }
                     }
-                    return true;
+                    return hasResult || !deferredRemovals;
                 }
 #else
                 log_warning("Playlist {} will not be parsed: Gerbera was compiled without JS support!", cdsObject->getLocation().c_str());

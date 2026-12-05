@@ -436,6 +436,11 @@ void UpnpXMLBuilder::renderObject(
             }
         } else if (obj->getEntryType() == CdsEntryType::VirtualItem && obj->getRefID() > CDS_ID_ROOT) {
             result.append_attribute("refID") = obj->getRefID();
+            if (const auto container = writablePlaylists->occurrenceParent(*obj)) {
+                const auto source = writablePlaylists->source(*container);
+                if (source && (!quirks || (quirks->isVisible(source->getLocation()) && quirks->isVisible(obj->getLocation()))))
+                    result.attribute("restricted") = "0";
+            }
         }
     }
 #endif

@@ -150,6 +150,8 @@ TEST_F(PlaylistImportTest, ReordersM3u8OccurrencesWithTheirMetadataAndPreservesF
     EXPECT_THROW(file.reorder({ a, b, a }, { 1, 0, 2 }), std::system_error);
     EXPECT_THROW(file.reorder({ a, a, b }, { 0, 0, 2 }), std::invalid_argument);
     EXPECT_EQ(readBytes(playlist), header + third + "\r\n" + first + "\n" + second);
+    file.reorder({ a, a, b }, { 2, 0 });
+    EXPECT_EQ(readBytes(playlist), header + second + "\r\n" + third);
 }
 
 TEST_F(PlaylistImportTest, PlaylistEditsRollbackCatalogFailuresAndRejectUnrepresentedEntries)
@@ -161,6 +163,7 @@ TEST_F(PlaylistImportTest, PlaylistEditsRollbackCatalogFailuresAndRejectUnrepres
     const auto reject = [](const fs::path&) { throw std::runtime_error("catalog unavailable"); };
     EXPECT_THROW(file.reorder({ source / "one" }, { 0 }), std::system_error);
     EXPECT_THROW(file.reorder({ source / "one", source / "two" }, { 1, 0 }, reject), std::runtime_error);
+    EXPECT_THROW(file.reorder({ source / "one", source / "two" }, {}, reject), std::runtime_error);
     EXPECT_EQ(readBytes(playlist), original);
     EXPECT_THROW(file.remove(reject), std::runtime_error);
     EXPECT_EQ(readBytes(playlist), original);
@@ -168,6 +171,11 @@ TEST_F(PlaylistImportTest, PlaylistEditsRollbackCatalogFailuresAndRejectUnrepres
     writeBytes(playlist, streaming);
     EXPECT_THROW(file.reorder({ source / "one" }, { 0 }), std::system_error);
     EXPECT_EQ(readBytes(playlist), streaming);
+    writeBytes(playlist, "one");
+    EXPECT_THROW(file.reorder({ source / "one" }, {}, reject), std::runtime_error);
+    EXPECT_EQ(readBytes(playlist), "one");
+    file.reorder({ source / "one" }, {});
+    EXPECT_TRUE(readBytes(playlist).empty());
     EXPECT_EQ(std::distance(fs::directory_iterator(source), fs::directory_iterator()), 1);
 }
 

@@ -93,6 +93,7 @@ ContentDirectoryService::ContentDirectoryService(const std::shared_ptr<ContentMa
     actionMap.emplace("CreateObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Create); });
     actionMap.emplace("DestroyObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Destroy); });
     actionMap.emplace("X_gerbera.io_ReorderPlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Reorder); });
+    actionMap.emplace("X_gerbera.io_UpdatePlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Update); });
     actionMap.emplace("CreateReference", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Append); });
 #endif
     titleSegments = this->config->getArrayOption(ConfigVal::UPNP_SEARCH_ITEM_SEGMENTS);
@@ -117,6 +118,7 @@ public:
             requireArguments({ "ContainerID", "ObjectID" });
             break;
         case PlaylistAction::Reorder:
+        case PlaylistAction::Update:
             requireArguments({ "ContainerID", "ExpectedOrder", "NewOrder" });
             break;
         case PlaylistAction::Destroy:
@@ -264,8 +266,11 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
     const auto restricted = action == PlaylistAction::Create || action == PlaylistAction::Append
         ? UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object")
         : UpnpException(UPNP_E_RESTRICTED_OBJECT, "Restricted object");
+    bool editingEntries = action == PlaylistAction::Reorder || action == PlaylistAction::Update;
     try {
-        const auto parent = action == PlaylistAction::Destroy ? args.item() : args.parent();
+        const auto target = action == PlaylistAction::Destroy ? args.item() : args.parent();
+        const auto occurrenceParent = action == PlaylistAction::Destroy ? catalog->occurrenceParent(*target) : nullptr;
+        const auto& parent = occurrenceParent ? occurrenceParent : target;
         if (action == PlaylistAction::Create) {
             if (!catalog->isRoot(*parent) || !quirks->isVisible(parent->getLocation()))
                 throw restricted;
@@ -285,8 +290,23 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
                 if (!item->isPureItem() || !quirks->isVisible(item->getLocation()))
                     throw UpnpException(UPNP_E_NO_SUCH_ID, "No such object");
                 result.append_child("NewID").text().set(content->appendPlaylistReference(parent, item));
-            } else if (action == PlaylistAction::Reorder) {
-                content->reorderPlaylist(parent, args.order("ExpectedOrder"), args.order("NewOrder"));
+            } else if (editingEntries) {
+                content->updatePlaylist(parent, args.order("ExpectedOrder"), args.order("NewOrder"), action == PlaylistAction::Update);
+            } else if (occurrenceParent) {
+                editingEntries = true;
+                if (!quirks->isVisible(target->getLocation()))
+                    throw restricted;
+                auto browse = BrowseParam(parent, BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS | BROWSE_TRACK_SORT);
+                std::vector<int> expected;
+                std::vector<int> desired;
+                for (const auto& entry : database->browse(browse)) {
+                    expected.push_back(entry->getID());
+                    if (entry->getID() != target->getID())
+                        desired.push_back(entry->getID());
+                }
+                if (desired.size() == expected.size())
+                    throw UpnpException(UPNP_E_NO_SUCH_ID, "No such playlist occurrence");
+                content->updatePlaylist(parent, expected, desired, true);
             } else {
                 content->destroyPlaylist(parent);
             }
@@ -301,9 +321,9 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
             throw invalid;
         if (e.code() == std::errc::permission_denied)
             throw restricted;
-        if (action == PlaylistAction::Reorder && e.code() == std::errc::operation_not_supported)
-            throw UpnpException(UPNP_E_PLAYLIST_UNSUPPORTED, "Cannot reorder the contents of this playlist");
-        if (action == PlaylistAction::Reorder && e.code() == std::errc::resource_unavailable_try_again)
+        if (editingEntries && e.code() == std::errc::operation_not_supported)
+            throw UpnpException(UPNP_E_PLAYLIST_UNSUPPORTED, "Cannot edit the contents of this playlist");
+        if (editingEntries && e.code() == std::errc::resource_unavailable_try_again)
             throw UpnpException(UPNP_E_PLAYLIST_CHANGED, "Playlist changed; browse it again");
         throw UpnpException(UPNP_E_ACTION_FAILED, "Playlist write failed");
     } catch (const ObjectNotFoundException&) {

@@ -40,7 +40,7 @@ public:
     void create(const OnWrite& onWrite = {}) const;
     void append(const fs::path& localSource, const OnWrite& onWrite = {}) const;
 
-    /// @brief Reorder complete entries after matching their indexed source paths.
+    /// @brief Write the selected complete entries in order after matching every indexed path.
     void reorder(const std::vector<fs::path>& expected, const std::vector<std::size_t>& order, const OnWrite& onWrite = {}) const;
     /// @brief Remove the checked M3U8 after its catalog entries have been removed.
     void remove(const OnWrite& beforeUnlink = {}) const;

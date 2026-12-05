@@ -40,6 +40,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <unordered_set>
 #include <vector>
 
 // forward declarations
@@ -187,8 +188,8 @@ public:
     std::shared_ptr<CdsObject> createPlaylist(const std::shared_ptr<CdsObject>& parent, const std::string& title);
     /// @brief Append a local media occurrence and return its ID in the requested view.
     int appendPlaylistReference(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& source);
-    /// @brief Persist a complete permutation of existing occurrence IDs and synchronize all views.
-    void reorderPlaylist(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<int>& desired);
+    /// @brief Persist the supplied order of occurrences and synchronize all views.
+    void updatePlaylist(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<int>& desired, bool allowRemoval);
     /// @brief Remove a writable playlist file and its catalog views.
     void destroyPlaylist(const std::shared_ptr<CdsObject>& parent);
 #endif
@@ -323,7 +324,7 @@ protected:
 #endif
 #ifdef HAVE_JS
     AutoscanScanMode scriptScanMode;
-    std::shared_ptr<CdsObject> importWritablePlaylist(const fs::path& path);
+    std::shared_ptr<CdsObject> importWritablePlaylist(const fs::path& path, std::unordered_set<int>* deferredRemovals = nullptr);
     /// @brief Resolve a physical playlist container again under the playlist import lock.
     std::shared_ptr<CdsObject> writablePlaylist(int containerID) const;
     std::mutex playlistImportMutex;

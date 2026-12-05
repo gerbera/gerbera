@@ -1952,6 +1952,14 @@ order. A successful request saves the order to the same M3U8 path. If another
 client changes the order first, Gerbera returns error 800. Browse the playlist
 again before retrying.
 
+When the service advertises ``X_gerbera.io_UpdatePlaylist``, use the same
+arguments to remove and reorder entries in one request. For example, sending
+``43,41`` for an expected order of ``41,42,43`` removes occurrence 42 and
+places 43 first. Each retained ID may appear once. An empty ``NewOrder``
+keeps the writable playlist and removes all its entries. A control point can
+also remove one occurrence with ``DestroyObject`` using the entry's own ID.
+The source media files remain in the library.
+
 Gerbera moves each local path together with its entry metadata, including
 ``#EXTINF`` labels. If the indexed order no longer matches the file, the request
 fails with error 800. Error 801 means that the playlist contains entries or
