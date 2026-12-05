@@ -63,8 +63,14 @@ protected:
 #endif
     bool importsIdle() const;
     std::vector<std::shared_ptr<CdsObject>> children(int id) const;
+    std::string webResponse(const std::string& target) const;
     std::string resourceUrl(const std::shared_ptr<CdsObject>& item) const;
     std::string resourceBytes(const std::shared_ptr<CdsObject>& item) const;
+#ifdef HAVE_CURL
+    std::string serverUrl() const;
+    static std::string httpRequest(const std::string& url, const std::vector<std::string>& headers = {},
+        const std::string& body = {}, long expectedStatus = 200);
+#endif
     static std::string readBytes(const fs::path& path);
     static void writeBytes(const fs::path& path, const std::string& bytes);
     static std::string waveBytes(const std::string& title, std::size_t frames = 800);

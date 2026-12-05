@@ -54,6 +54,7 @@ public:
     std::string item;
     std::string value;
     std::string status;
+    std::string originalKey {};
 };
 
 static constexpr auto STATUS_REMOVED = std::string_view("removed");
@@ -258,6 +259,9 @@ public:
 
     /// @brief Get full path to config item in xml
     virtual std::string getUniquePath() const { return xpath; }
+
+    /// @brief Original dictionary key for a persisted editor item.
+    virtual std::string getOriginalKey(const std::string& item, const std::string& value) { return {}; }
 
     /// @brief Get current value of config item
     virtual std::string getCurrentValue() const { return optionValue ? optionValue->getOption() : ""; }

@@ -103,7 +103,7 @@ public:
 
     std::vector<ConfigValue> getConfigValues() override { return {}; }
     void removeConfigValue(const std::string& item) override { }
-    void updateConfigValue(const std::string& key, const std::string& item, const std::string& value, const std::string& status = "unchanged") override { }
+    void updateConfigValue(const std::string& key, const std::string& item, const std::string& value, const std::string& status = "unchanged", const std::string& originalKey = {}) override { }
 
     /* clients methods */
     std::vector<ClientObservation> getClients() override { return {}; }

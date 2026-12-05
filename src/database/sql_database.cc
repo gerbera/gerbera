@@ -295,6 +295,7 @@ static const std::map<ConfigColumn, SearchProperty> configColumnMap {
     { ConfigColumn::Key, { CFG_ALIAS, "key" } },
     { ConfigColumn::ItemValue, { CFG_ALIAS, "item_value" } },
     { ConfigColumn::Status, { CFG_ALIAS, "status" } },
+    { ConfigColumn::OriginalKey, { CFG_ALIAS, "original_key" } },
 };
 
 /// @brief Config search keys to column ids
@@ -303,6 +304,7 @@ static const std::vector<std::pair<std::string, ConfigColumn>> configTagMap {
     { "key", ConfigColumn::Key },
     { "item_value", ConfigColumn::ItemValue },
     { "status", ConfigColumn::Status },
+    { "original_key", ConfigColumn::OriginalKey },
 };
 
 /// @brief Map client column ids to column names
@@ -2615,7 +2617,8 @@ std::vector<ConfigValue> SQLDatabase::getConfigValues()
             getCol(row, ConfigColumn::Key),
             getCol(row, ConfigColumn::Item),
             getCol(row, ConfigColumn::ItemValue),
-            getCol(row, ConfigColumn::Status) });
+            getCol(row, ConfigColumn::Status),
+            getCol(row, ConfigColumn::OriginalKey) });
     }
 
     log_debug("loaded {} items from {}", result.size(), CONFIG_VALUE_TABLE);
@@ -2636,7 +2639,8 @@ void SQLDatabase::updateConfigValue(
     const std::string& key,
     const std::string& item,
     const std::string& value,
-    const std::string& status)
+    const std::string& status,
+    const std::string& originalKey)
 {
     auto res = select(fmt::format("SELECT 1 FROM {} WHERE {} LIMIT 1",
         configColumnMapper->getTableName(),
@@ -2647,6 +2651,7 @@ void SQLDatabase::updateConfigValue(
             { ConfigColumn::Item, quote(item) },
             { ConfigColumn::ItemValue, quote(value) },
             { ConfigColumn::Status, quote(status) },
+            { ConfigColumn::OriginalKey, quote(originalKey) },
         };
         Config2Table ct(std::move(dict), Operation::Insert, configColumnMapper);
         execOnly(ct.sqlForInsert(nullptr));
@@ -2655,7 +2660,10 @@ void SQLDatabase::updateConfigValue(
         auto dict = std::map<ConfigColumn, std::string> {
             { ConfigColumn::Item, quote(item) },
             { ConfigColumn::ItemValue, quote(value) },
+            { ConfigColumn::OriginalKey, quote(originalKey) },
         };
+        if (!originalKey.empty() && status == STATUS_REMOVED)
+            dict.emplace(ConfigColumn::Status, quote(status));
         Config2Table ct(std::move(dict), Operation::Update, configColumnMapper);
         execOnly(ct.sqlForUpdate(nullptr));
         log_debug("updated for {} as {} = {}", key, item, value);

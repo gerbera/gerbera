@@ -34,8 +34,10 @@
 #include "util/logger.h"
 #include "util/tools.h"
 
+#include <algorithm>
 #include <numeric>
 #include <pugixml.hpp>
+#include <set>
 
 /// @brief Creates a dictionary from an XML nodeset.
 bool ConfigDictionarySetup::createOptionFromNode(
@@ -261,4 +263,121 @@ std::shared_ptr<ConfigOption> ConfigDictionarySetup::newOption(const std::map<st
 {
     optionValue = std::make_shared<DictionaryOption>(optValue);
     return optionValue;
+}
+
+std::string ConfigKeyedDictionarySetup::getOriginalKey(const std::string& item, const std::string& value)
+{
+    const auto indices = extractIndexList(item);
+    if (indices.size() != 1 || !optionValue)
+        return {};
+    const auto index = indices.front();
+    auto& key = originalKeys[index];
+    if (key.empty()) {
+        key = std::static_pointer_cast<DictionaryOption>(optionValue)->getKey(index);
+        if (key.empty() && item == getItemPath(indices, { keyOption }))
+            key = value;
+    }
+    return key;
+}
+
+void ConfigKeyedDictionarySetup::bindDatabaseKeys(std::vector<ConfigValue>& entries, const std::shared_ptr<Config>& config)
+{
+    const auto path = getUniquePath();
+    originalKeys.clear();
+    pendingValues.clear();
+    std::map<std::size_t, std::vector<const ConfigValue*>> rows;
+    for (const auto& entry : entries) {
+        if (entry.key == path) {
+            const auto indices = extractIndexList(entry.item);
+            if (indices.size() == 1) {
+                auto& fields = rows.try_emplace(indices.front()).first->second;
+                fields.push_back(&entry);
+            }
+        }
+    }
+    auto dictionary = std::static_pointer_cast<DictionaryOption>(optionValue);
+    std::set<std::string> bound;
+    std::set<std::string> skipped;
+    for (const auto& [index, fields] : rows) {
+        const auto keyPath = getItemPath({ index }, { keyOption });
+        std::string storedKey;
+        std::string legacyKey;
+        bool conflicting = false;
+        for (const auto* field : fields) {
+            if (!field->originalKey.empty()) {
+                if (!storedKey.empty() && storedKey != field->originalKey)
+                    conflicting = true;
+                storedKey = field->originalKey;
+            } else if (field->item == keyPath) {
+                // Older added rows have a key attribute but no original_key column.
+                const auto status = splitString(field->status, ',');
+                if (!status.empty() && (status.back() == STATUS_MANUAL || status.back() == STATUS_ADDED || status.back() == STATUS_REMOVED || status.back() == STATUS_UNCHANGED))
+                    legacyKey = field->value;
+            }
+        }
+        originalKeys[index] = storedKey.empty() ? legacyKey : storedKey;
+        auto& key = originalKeys.at(index);
+        if (key.empty() || conflicting || bound.count(key)) {
+            log_warning("Cannot identify a unique original dictionary key for {}[{}]; retaining its stored edits for correction", path, index);
+            key.clear();
+            for (const auto* field : fields)
+                skipped.insert(field->item);
+        } else {
+            bound.insert(key);
+        }
+        if (!dictionary->bindKey(index, key)) {
+            config->setOrigValue(keyPath, std::string());
+            config->setOrigValue(getItemPath({ index }, { valOption }), std::string());
+        }
+    }
+    entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const auto& entry) { return skipped.count(entry.item); }), entries.end());
+}
+
+bool ConfigKeyedDictionarySetup::updateDetail(const std::string& item, std::string& value, const std::shared_ptr<Config>& config,
+    const std::map<std::string, std::string>* arguments)
+{
+    const auto indices = extractIndexList(item);
+    if (indices.size() != 1 || !optionValue)
+        return false;
+    const auto index = indices.front();
+    const auto keyPath = getItemPath(indices, { keyOption });
+    const auto valPath = getItemPath(indices, { valOption });
+    const auto parent = fmt::format("{}[{}]", getUniquePath(), index);
+    if (item != keyPath && item != valPath && item != parent && item != parent + "/")
+        return false;
+    auto dictionary = std::static_pointer_cast<DictionaryOption>(optionValue);
+    const auto key = dictionary->getKey(index);
+    const auto statuses = arguments ? splitString(getValueOrDefault(*arguments, "status"), ',') : std::vector<std::string> {};
+    const auto status = statuses.empty() ? std::string() : statuses.back();
+    if (status == STATUS_REMOVED)
+        return updateItem(indices, parent, config, dictionary, key, "", status);
+    if (status == STATUS_KILLED || (status == STATUS_RESET && item != valPath)) {
+        const auto original = config->getOrigValue(keyPath);
+        dictionary->setKey(index, original);
+        if (!original.empty() && (key.empty() || status == STATUS_KILLED))
+            dictionary->setValue(index, config->getOrigValue(valPath));
+        if (original.empty())
+            originalKeys.erase(index);
+        pendingValues.erase(index);
+        return true;
+    }
+    if (item == parent || item == parent + "/")
+        return status == STATUS_ADDED || status == STATUS_MANUAL;
+    if (item == valPath && key.empty()) {
+        pendingValues[index] = value;
+        return true;
+    }
+    if (item == keyPath && key != value && config->getDictionaryOption(option).count(value)) {
+        if (key.empty())
+            originalKeys.erase(index);
+        log_warning("Cannot rename {}: the destination mapping already exists", item);
+        return false;
+    }
+    const bool updated = updateItem(indices, item, config, dictionary, key, value);
+    auto pending = pendingValues.find(index);
+    if (updated && item == keyPath && !value.empty() && pending != pendingValues.end()) {
+        dictionary->setValue(index, std::move(pending->second));
+        pendingValues.erase(pending);
+    }
+    return updated;
 }

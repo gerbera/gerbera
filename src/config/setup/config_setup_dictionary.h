@@ -135,4 +135,17 @@ public:
     std::string getCurrentValue() const override;
 };
 
+/// @brief Import mappings whose persisted edits follow their dictionary key across upgrades.
+class ConfigKeyedDictionarySetup : public ConfigDictionarySetup {
+    std::map<std::size_t, std::string> originalKeys;
+    std::map<std::size_t, std::string> pendingValues;
+
+public:
+    using ConfigDictionarySetup::ConfigDictionarySetup;
+    std::string getOriginalKey(const std::string& item, const std::string& value) override;
+    void bindDatabaseKeys(std::vector<ConfigValue>& entries, const std::shared_ptr<Config>& config);
+    bool updateDetail(const std::string& item, std::string& value, const std::shared_ptr<Config>& config,
+        const std::map<std::string, std::string>* arguments = nullptr) override;
+};
+
 #endif // __CONFIG_SETUP_DICTIONARY_H__

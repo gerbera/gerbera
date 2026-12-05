@@ -31,4 +31,7 @@
           ADD PRIMARY KEY("addr", "port", "userAgent")
         </script>
     </version>
+    <version number="31" remark="original dictionary key for configuration changes">
+        <script>ALTER TABLE "grb_config_value" ADD "original_key" text</script>
+    </version>
 </upgrade>

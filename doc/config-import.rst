@@ -2374,6 +2374,12 @@ This section defines mime type and upnp:class mappings, it is vital if filemagic
 media type auto detection will fail and you will have to set the mime types manually by matching the file extension.
 It is also helpful if you want to override auto detected mime types or simply skip filemagic processing for known file types.
 
+The web UI stores the original extension or MIME type when you edit an extension, content type,
+UPnP class or DLNA transfer mode mapping. Your edit follows that key when XML mappings or built-in
+defaults change. Older databases may contain only a row number and the new value or new name.
+If Gerbera cannot identify the original key, it logs the affected configuration path and leaves the
+stored edit inactive. Re-enter the intended key and value in the web UI to apply the mapping.
+
 
 Ignored Extensions
 ------------------

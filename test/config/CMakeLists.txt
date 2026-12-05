@@ -32,6 +32,12 @@ add_executable(
     test_transcoding.cc #
 )
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(testconfig PRIVATE ../content/playlist_import_test.cc test_dictionary_config.cc)
+    target_include_directories(testconfig PRIVATE ../content)
+    target_compile_definitions(testconfig PRIVATE GERBERA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+endif()
+
 if(NOT TARGET GTest::gmock)
     target_link_libraries(testconfig PRIVATE libgerbera GTest::GTest)
 else()
