@@ -44,6 +44,7 @@ public:
     bool rescanResource = true;
     bool async = true;
     bool refreshExisting = false;
+    bool requirePlaylistLayout = false;
     std::shared_ptr<AutoscanDirectory> adir;
     std::shared_ptr<CdsObject> changedObject;
     std::vector<std::string> resourcePatterns;

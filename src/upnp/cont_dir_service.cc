@@ -60,6 +60,7 @@
 #include "util/url_utils.h"
 
 #include <charconv>
+#include <initializer_list>
 #include <iterator>
 #include <string_view>
 #include <system_error>
@@ -89,8 +90,10 @@ ContentDirectoryService::ContentDirectoryService(const std::shared_ptr<ContentMa
         { "X_GetIndexfromRID", [this](ActionRequest& r) { doSamsungGetIndexfromRID(r); } },
     };
 #ifdef HAVE_JS
-    actionMap.emplace("CreateObject", [this](ActionRequest& r) { doCreate(r); });
-    actionMap.emplace("CreateReference", [this](ActionRequest& r) { doCreate(r); });
+    actionMap.emplace("CreateObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Create); });
+    actionMap.emplace("DestroyObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Destroy); });
+    actionMap.emplace("X_gerbera.io_ReorderPlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Reorder); });
+    actionMap.emplace("CreateReference", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Append); });
 #endif
     titleSegments = this->config->getArrayOption(ConfigVal::UPNP_SEARCH_ITEM_SEGMENTS);
     resultSeparator = this->config->getOption(ConfigVal::UPNP_SEARCH_SEPARATOR);
@@ -98,65 +101,71 @@ ContentDirectoryService::ContentDirectoryService(const std::shared_ptr<ContentMa
 }
 
 #ifdef HAVE_JS
-namespace {
-class PlaylistWriteRequest {
+class ContentDirectoryService::PlaylistWriteRequest {
 public:
-    PlaylistWriteRequest(const ActionRequest& request, Database& database)
+    PlaylistWriteRequest(const ActionRequest& request, Database& database, PlaylistAction action)
         : database(database)
         , group(request.getQuirks()->getGroup())
-        , reference(request.getActionName() == "CreateReference")
+        , document(request.getRequest())
+        , root(document->document_element())
     {
-        const auto doc = request.getRequest();
-        const auto root = doc->document_element();
-        const auto parent = root.child("ContainerID");
-        const auto value = root.child(reference ? "ObjectID" : "Elements");
-        if (!parent || !value || std::distance(root.begin(), root.end()) != 2
-            || !hasSimpleContent(parent) || !hasSimpleContent(value))
-            throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid arguments");
-        containerID = parent.child_value();
-        argument = value.child_value();
+        switch (action) {
+        case PlaylistAction::Create:
+            requireArguments({ "ContainerID", "Elements" });
+            break;
+        case PlaylistAction::Append:
+            requireArguments({ "ContainerID", "ObjectID" });
+            break;
+        case PlaylistAction::Reorder:
+            requireArguments({ "ContainerID", "ExpectedOrder", "NewOrder" });
+            break;
+        case PlaylistAction::Destroy:
+            requireArguments({ "ObjectID" });
+            break;
+        }
     }
 
-    bool isReference() const { return reference; }
     std::shared_ptr<CdsObject> parent() const
     {
-        auto object = loadObject(containerID, UPNP_E_NO_SUCH_CONTAINER);
+        auto object = loadObject("ContainerID", UPNP_E_NO_SUCH_CONTAINER);
         if (!object->isContainer())
             throw UpnpException(UPNP_E_NO_SUCH_CONTAINER, "No such container");
         return object;
     }
 
-    std::shared_ptr<CdsObject> item() const { return loadObject(argument, UPNP_E_NO_SUCH_ID); }
+    std::shared_ptr<CdsObject> item() const { return loadObject("ObjectID", UPNP_E_NO_SUCH_ID); }
     std::string playlistTitle() const;
+    std::vector<int> order(const char* name) const;
 
 private:
     static bool hasSimpleContent(pugi::xml_node node);
-    std::shared_ptr<CdsObject> loadObject(std::string_view value, int error) const;
+    static int objectID(std::string_view value);
+    void requireArguments(std::initializer_list<const char*> names) const;
+    std::shared_ptr<CdsObject> loadObject(const char* name, int error) const;
 
     Database& database;
     std::string group;
-    bool reference;
-    std::string containerID;
-    std::string argument;
+    std::unique_ptr<pugi::xml_document> document;
+    pugi::xml_node root;
 };
 
-bool PlaylistWriteRequest::hasSimpleContent(pugi::xml_node node)
+bool ContentDirectoryService::PlaylistWriteRequest::hasSimpleContent(pugi::xml_node node)
 {
     const auto child = node.first_child();
     return !child || ((child.type() == pugi::node_pcdata || child.type() == pugi::node_cdata) && !child.next_sibling());
 }
 
-std::string PlaylistWriteRequest::playlistTitle() const
+std::string ContentDirectoryService::PlaylistWriteRequest::playlistTitle() const
 {
     const UpnpException badMetadata(UPNP_E_BAD_METADATA, "Bad metadata");
     pugi::xml_document didl;
-    if (!didl.load_string(argument.c_str()))
+    if (!didl.load_string(root.child_value("Elements")))
         throw badMetadata;
-    const auto root = didl.document_element();
-    const auto container = root.first_child();
-    if (!URLUtils::isNamed(root, "DIDL-Lite", UPNP_XML_DIDL_LITE_NAMESPACE) || root.next_sibling()
+    const auto didlRoot = didl.document_element();
+    const auto container = didlRoot.first_child();
+    if (!URLUtils::isNamed(didlRoot, "DIDL-Lite", UPNP_XML_DIDL_LITE_NAMESPACE) || didlRoot.next_sibling()
         || !URLUtils::isNamed(container, "container", UPNP_XML_DIDL_LITE_NAMESPACE) || container.next_sibling()
-        || !container.attribute("id") || *container.attribute("id").value() || containerID != container.attribute("parentID").value())
+        || !container.attribute("id") || *container.attribute("id").value() || std::string_view(root.child_value("ContainerID")) != container.attribute("parentID").value())
         throw badMetadata;
     const std::string_view restricted = container.attribute("restricted").value();
     if (restricted != "0" && restricted != "false")
@@ -189,12 +198,36 @@ std::string PlaylistWriteRequest::playlistTitle() const
     return title.child_value();
 }
 
-std::shared_ptr<CdsObject> PlaylistWriteRequest::loadObject(std::string_view value, int error) const
+int ContentDirectoryService::PlaylistWriteRequest::objectID(std::string_view value)
 {
     int id = INVALID_OBJECT_ID;
     const auto end = value.data() + value.size();
     const auto parsed = std::from_chars(value.data(), end, id);
-    if (parsed.ec == std::errc() && parsed.ptr == end && id >= CDS_ID_ROOT) {
+    return parsed.ec == std::errc() && parsed.ptr == end && id >= CDS_ID_ROOT ? id : INVALID_OBJECT_ID;
+}
+
+std::vector<int> ContentDirectoryService::PlaylistWriteRequest::order(const char* name) const
+{
+    std::string_view value = root.child_value(name);
+    std::vector<int> order;
+    if (value.empty())
+        return order;
+    for (;;) {
+        const auto comma = value.find(',');
+        const int id = objectID(value.substr(0, comma));
+        if (id <= CDS_ID_ROOT)
+            throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid playlist entry ID");
+        order.push_back(id);
+        if (comma == std::string_view::npos)
+            return order;
+        value.remove_prefix(comma + 1);
+    }
+}
+
+std::shared_ptr<CdsObject> ContentDirectoryService::PlaylistWriteRequest::loadObject(const char* name, int error) const
+{
+    const int id = objectID(root.child_value(name));
+    if (id >= CDS_ID_ROOT) {
         try {
             return database.loadObject(id, group);
         } catch (const ObjectNotFoundException&) {
@@ -202,53 +235,81 @@ std::shared_ptr<CdsObject> PlaylistWriteRequest::loadObject(std::string_view val
     }
     throw UpnpException(error, error == UPNP_E_NO_SUCH_CONTAINER ? "No such container" : "No such object");
 }
-} // namespace
 
-void ContentDirectoryService::doCreate(ActionRequest& request) const
+void ContentDirectoryService::PlaylistWriteRequest::requireArguments(std::initializer_list<const char*> names) const
+{
+    if (static_cast<std::size_t>(std::distance(root.begin(), root.end())) != names.size())
+        throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid arguments");
+    for (const auto* name : names) {
+        const auto node = root.child(name);
+        if (!node || !hasSimpleContent(node))
+            throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid arguments");
+    }
+}
+
+void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAction action) const
 {
     const auto& quirks = request.getQuirks();
     const auto catalog = content->getContext()->getWritablePlaylists();
     if (!catalog->isEnabled() || !quirks->isAllowed())
         throw UpnpException(UPNP_SOAP_E_INVALID_ACTION, "Invalid Action");
 
-    const PlaylistWriteRequest args(request, *database);
+    const PlaylistWriteRequest args(request, *database, action);
+    const auto invalid = action == PlaylistAction::Create ? UpnpException(UPNP_E_BAD_METADATA, "Bad metadata")
+        : action == PlaylistAction::Append                ? UpnpException(UPNP_E_NO_SUCH_ID, "Invalid reference item")
+                                                          : UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid playlist order");
     auto response = xmlBuilder->createResponse(request.getActionName(), UPNP_DESC_CDS_SERVICE_TYPE);
     auto result = response->document_element();
-    const UpnpException invalidValue(args.isReference() ? UPNP_E_NO_SUCH_ID : UPNP_E_BAD_METADATA, args.isReference() ? "Invalid reference item" : "Bad metadata");
+    const auto missing = action == PlaylistAction::Destroy ? UPNP_E_NO_SUCH_ID : UPNP_E_NO_SUCH_CONTAINER;
+    const auto restricted = action == PlaylistAction::Create || action == PlaylistAction::Append
+        ? UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object")
+        : UpnpException(UPNP_E_RESTRICTED_OBJECT, "Restricted object");
     try {
-        const auto parent = args.parent();
-        if (args.isReference()) {
-            const auto playlist = catalog->source(*parent);
-            if (!playlist || !quirks->isVisible(playlist->getLocation()))
-                throw UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object");
-            const auto item = args.item();
-            if (!item->isPureItem() || !quirks->isVisible(item->getLocation()))
-                throw UpnpException(UPNP_E_NO_SUCH_ID, "No such object");
-            result.append_child("NewID").text().set(content->appendPlaylistReference(parent, item));
-        } else {
+        const auto parent = action == PlaylistAction::Destroy ? args.item() : args.parent();
+        if (action == PlaylistAction::Create) {
             if (!catalog->isRoot(*parent) || !quirks->isVisible(parent->getLocation()))
-                throw UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object");
+                throw restricted;
             const auto title = args.playlistTitle();
             if (!quirks->isVisible(WritablePlaylist::pathForTitle(parent->getLocation(), title)))
-                throw UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object");
+                throw restricted;
             const auto playlist = content->createPlaylist(parent, title);
             std::static_pointer_cast<CdsContainer>(playlist)->setChildCount(0);
             result.append_child("ObjectID").text().set(playlist->getID());
             result.append_child("Result").text().set(xmlBuilder->renderDidl({ playlist }, { "*" }, stringLimit, quirks).c_str());
+        } else {
+            const auto playlist = catalog->source(*parent);
+            if (!playlist || !quirks->isVisible(playlist->getLocation()))
+                throw restricted;
+            if (action == PlaylistAction::Append) {
+                const auto item = args.item();
+                if (!item->isPureItem() || !quirks->isVisible(item->getLocation()))
+                    throw UpnpException(UPNP_E_NO_SUCH_ID, "No such object");
+                result.append_child("NewID").text().set(content->appendPlaylistReference(parent, item));
+            } else if (action == PlaylistAction::Reorder) {
+                content->reorderPlaylist(parent, args.order("ExpectedOrder"), args.order("NewOrder"));
+            } else {
+                content->destroyPlaylist(parent);
+            }
         }
     } catch (const UpnpException&) {
         throw;
     } catch (const std::invalid_argument&) {
-        throw invalidValue;
+        throw invalid;
     } catch (const std::system_error& e) {
-        log_warning("Playlist write failed: {}", e.what());
+        log_warning("Playlist write failed: {}", EX(e));
         if (e.code() == std::errc::invalid_argument || e.code() == std::errc::file_exists)
-            throw invalidValue;
+            throw invalid;
         if (e.code() == std::errc::permission_denied)
-            throw UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object");
+            throw restricted;
+        if (action == PlaylistAction::Reorder && e.code() == std::errc::operation_not_supported)
+            throw UpnpException(UPNP_E_PLAYLIST_UNSUPPORTED, "Cannot reorder the contents of this playlist");
+        if (action == PlaylistAction::Reorder && e.code() == std::errc::resource_unavailable_try_again)
+            throw UpnpException(UPNP_E_PLAYLIST_CHANGED, "Playlist changed; browse it again");
         throw UpnpException(UPNP_E_ACTION_FAILED, "Playlist write failed");
+    } catch (const ObjectNotFoundException&) {
+        throw UpnpException(missing, "No such object");
     } catch (const std::runtime_error& e) {
-        log_warning("Playlist write failed: {}", e.what());
+        log_warning("Playlist write failed: {}", EX(e));
         throw UpnpException(UPNP_E_ACTION_FAILED, "Playlist write failed");
     }
     request.setResponse(std::move(response));

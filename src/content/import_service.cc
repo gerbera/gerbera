@@ -476,7 +476,7 @@ std::shared_ptr<CdsObject> ImportService::doImport(
         createContainers(stateCache, CDS_ID_FS_ROOT, settings);
         createItems(stateCache, settings);
         updateFanArt(stateCache, isDir);
-        fillLayout(stateCache, task);
+        const bool layoutComplete = fillLayout(stateCache, task, settings.requirePlaylistLayout ? location : fs::path {});
 
         // update currentContent
         for (auto&& [itemPath, stateEntry] : stateCache->contentStateCache) {
@@ -502,7 +502,7 @@ std::shared_ptr<CdsObject> ImportService::doImport(
             activeScan.clear();
         if (importStateCache->contentStateCache.size() < stateCache->contentStateCache.size())
             importStateCache = stateCache;
-        return stateCache->getObject(location);
+        return layoutComplete ? stateCache->getObject(location) : nullptr;
     } catch (const fs::filesystem_error&) {
         if (activeScan == location)
             activeScan.clear();
@@ -958,18 +958,21 @@ void ImportService::updateSingleItem(
     }
 }
 
-void ImportService::fillLayout(
+bool ImportService::fillLayout(
     const std::shared_ptr<StateCache>& stateCache,
-    const std::shared_ptr<GenericTask>& task)
+    const std::shared_ptr<GenericTask>& task,
+    const fs::path& requiredPlaylist)
 {
+    bool complete = requiredPlaylist.empty();
 #ifdef HAVE_JS
     std::unordered_set<int> playlists;
 #endif
     for (auto&& [contPath, stateEntry] : stateCache->contentStateCache) {
         if (!stateEntry || stateEntry->getState() != ImportState::Created)
             continue;
-        stateCache->contentStateCache.at(contPath)->setObject(ImportState::Loaded, stateEntry->getObject());
-        fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task);
+        stateEntry->setState(ImportState::Loaded);
+        if (fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task) && contPath == requiredPlaylist)
+            complete = true;
 #ifdef HAVE_JS
         if (stateEntry->getObject()->isMediaItem()) {
             for (int id : database->getRefObjects(stateEntry->getObject()->getID(), CdsEntryType::VirtualItem)) {
@@ -991,9 +994,10 @@ void ImportService::fillLayout(
         (service ? service.get() : this)->fillSingleLayout(nullptr, playlist, nullptr, task);
     }
 #endif
+    return complete;
 }
 
-void ImportService::fillSingleLayout(
+bool ImportService::fillSingleLayout(
     const std::shared_ptr<ContentState>& state,
     std::shared_ptr<CdsObject> object,
     const std::shared_ptr<CdsContainer>& parent,
@@ -1010,29 +1014,26 @@ void ImportService::fillSingleLayout(
 
             if (contentType == CONTENT_TYPE_PLAYLIST) {
 #ifdef HAVE_JS
-                try {
-                    if (playlistParserScript) {
-                        // only lock mutex while processing playlist layout
-                        LayoutAutoLock lock(layoutMutex);
-                        std::unordered_set<int> previous;
-                        for (auto type : { CdsEntryType::VirtualContainer, CdsEntryType::PlaylistContainer }) {
-                            for (int id : database->getRefObjects(cdsObject->getID(), type)) {
-                                auto param = BrowseParam(database->loadObject(id), BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS);
-                                for (auto&& item : database->browse(param))
-                                    previous.insert(item->getID());
-                            }
-                        }
-                        bool hasResult = false;
-                        auto current = playlistParserScript->processPlaylistObject(cdsObject, task, rootPath, hasResult);
-                        if (hasResult) {
-                            for (int id : previous) {
-                                if (std::find(current.begin(), current.end(), id) == current.end())
-                                    database->removeObject(id, "", false);
-                            }
+                if (playlistParserScript) {
+                    // only lock mutex while processing playlist layout
+                    LayoutAutoLock lock(layoutMutex);
+                    std::unordered_set<int> previous;
+                    for (auto type : { CdsEntryType::VirtualContainer, CdsEntryType::PlaylistContainer }) {
+                        for (int id : database->getRefObjects(cdsObject->getID(), type)) {
+                            auto param = BrowseParam(database->loadObject(id), BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS);
+                            for (auto&& item : database->browse(param))
+                                previous.insert(item->getID());
                         }
                     }
-                } catch (const std::runtime_error& e) {
-                    log_error("{}", EX(e));
+                    bool hasResult = false;
+                    auto current = playlistParserScript->processPlaylistObject(cdsObject, task, rootPath, hasResult);
+                    if (hasResult) {
+                        for (int id : previous) {
+                            if (std::find(current.begin(), current.end(), id) == current.end())
+                                database->removeObject(id, "", false);
+                        }
+                    }
+                    return true;
                 }
 #else
                 log_warning("Playlist {} will not be parsed: Gerbera was compiled without JS support!", cdsObject->getLocation().c_str());
@@ -1047,6 +1048,7 @@ void ImportService::fillSingleLayout(
             log_error("{}", EX(ex));
         }
     }
+    return false;
 }
 
 void ImportService::processItemLayout(

@@ -187,6 +187,10 @@ public:
     std::shared_ptr<CdsObject> createPlaylist(const std::shared_ptr<CdsObject>& parent, const std::string& title);
     /// @brief Append a local media occurrence and return its ID in the requested view.
     int appendPlaylistReference(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& source);
+    /// @brief Persist a complete permutation of existing occurrence IDs and synchronize all views.
+    void reorderPlaylist(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<int>& desired);
+    /// @brief Remove a writable playlist file and its catalog views.
+    void destroyPlaylist(const std::shared_ptr<CdsObject>& parent);
 #endif
 
     /// @brief Adds a virtual container chain specified by path.
@@ -320,6 +324,8 @@ protected:
 #ifdef HAVE_JS
     AutoscanScanMode scriptScanMode;
     std::shared_ptr<CdsObject> importWritablePlaylist(const fs::path& path);
+    /// @brief Resolve a physical playlist container again under the playlist import lock.
+    std::shared_ptr<CdsObject> writablePlaylist(int containerID) const;
     std::mutex playlistImportMutex;
 #endif
 

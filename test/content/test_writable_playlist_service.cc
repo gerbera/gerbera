@@ -22,6 +22,7 @@
 #include "upnp/xml_builder.h"
 
 #include <algorithm>
+#include <fmt/ranges.h>
 #include <stdexcept>
 
 void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths)
@@ -40,7 +41,7 @@ void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths)
     const auto bytes = httpRequest(serverUrl() + "/upnp" UPNP_DESC_CDS_SCPD_URL);
     if (!scpd.load_string(bytes.c_str()))
         throw std::runtime_error("Invalid ContentDirectory service description");
-    for (const auto* name : { "CreateObject", "CreateReference" }) {
+    for (const auto* name : { "CreateObject", "CreateReference", "DestroyObject", "X_gerbera.io_ReorderPlaylist" }) {
         const auto actions = scpd.document_element().child("actionList");
         EXPECT_EQ(std::any_of(actions.begin(), actions.end(), [name](auto child) { return child.child_value("name") == std::string(name); }),
             !paths.empty())
@@ -77,6 +78,17 @@ pugi::xml_document WritablePlaylistTest::browse(const std::string& id, bool meta
     if (!didl.load_string(response.document_element().child_value("Result")))
         throw std::runtime_error("Invalid Browse result for object " + id);
     return didl;
+}
+
+std::vector<std::string> WritablePlaylistTest::namedPlaylists(const std::string& parent, const std::string& title) const
+{
+    const auto files = browse(parent);
+    std::vector<std::string> containers;
+    for (auto item : files.document_element().children("container")) {
+        if (item.child_value("dc:title") == title && std::string(item.child_value("upnp:class")) == UPNP_CLASS_PLAYLIST_CONTAINER)
+            containers.emplace_back(item.attribute("id").value());
+    }
+    return containers;
 }
 
 std::string WritablePlaylistTest::create(const std::string& parent, const std::string& title, int fault) const
@@ -198,12 +210,7 @@ TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
     ASSERT_TRUE(scan);
     content->rescanDirectory(scan, scan->getObjectID(), source, false);
     ASSERT_TRUE(waitFor([&] { return importsIdle(); }, "completed rescan"));
-    auto files = browse(parent);
-    std::vector<std::string> containers;
-    for (auto item : files.document_element().children("container")) {
-        if (item.child_value("dc:title") == title && std::string(item.child_value("upnp:class")) == UPNP_CLASS_PLAYLIST_CONTAINER)
-            containers.emplace_back(item.attribute("id").value());
-    }
+    const auto containers = namedPlaylists(parent, title);
     EXPECT_EQ(containers, std::vector<std::string> { playlist });
     entries = browse(playlist);
     std::vector<std::string> order;
@@ -216,4 +223,104 @@ TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
     startWith({});
     append(playlist, trackB, 401);
     EXPECT_EQ(readBytes(path), expected);
+}
+
+TEST_F(WritablePlaylistTest, ReordersAndDestroysOnlyWritablePlaylistOccurrences)
+{
+    const auto a = source / "a.wav";
+    const auto b = source / "b.wav";
+    const auto path = source / "two.m3u8";
+    const auto audioA = waveBytes("Track A");
+    const auto audioB = waveBytes("Track B");
+    writeBytes(a, audioA);
+    writeBytes(b, audioB);
+    const std::string header = "#EXTM3U\r\n";
+    const std::string first = "#EXTINF:-1,Occurrence 1\r\na.wav\r\n";
+    const std::string second = "#EXTINF:-1,Occurrence 2\r\nb.wav\r\n";
+    const std::string third = "#EXTINF:-1,Occurrence 3\r\na.wav\r\n";
+    const auto original = header + first + second + third;
+    writeBytes(path, original);
+    // Let the standard importer publish one entry in every view before rejecting this permutation.
+    const auto scripts = root / "js";
+    writeBytes(scripts / "reject-order.js", R"js(
+var addStandardPlaylistItem = addPlaylistItem;
+addPlaylistItem = function(title, location, entry, chain, position) {
+    if (position === 2 && entry.title === 'Occurrence 3')
+        throw new Error('Rejected playlist order');
+    return addStandardPlaylistItem.apply(this, arguments);
+};
+)js");
+    document.select_node("/config/import/scripting/script-folder/custom").node().text() = scripts.c_str();
+    startWith({ source });
+
+    std::string parent;
+    std::vector<std::string> playlists;
+    ASSERT_TRUE(waitFor([&] {
+        auto file = database->findObjectByPath(a, "");
+        if (!file || !importsIdle())
+            return false;
+        parent = std::to_string(file->getParentID());
+        playlists = namedPlaylists(parent, "two");
+        return playlists.size() == 1;
+    },
+        "indexed writable playlist"));
+    const auto& playlist = playlists.front();
+    const auto aFile = database->findObjectByPath(a, "");
+    const auto bFile = database->findObjectByPath(b, "");
+    ASSERT_TRUE(aFile && bFile);
+    const auto aID = std::to_string(aFile->getID());
+    const auto bID = std::to_string(bFile->getID());
+
+    auto occurrences = [&](const std::string& container) {
+        const auto entries = browse(container);
+        std::vector<std::pair<std::string, std::string>> ids;
+        for (auto item : entries.document_element().children("item"))
+            ids.emplace_back(item.attribute("id").value(), item.attribute("refID").value());
+        return ids;
+    };
+    const auto entries = occurrences(playlist);
+    ASSERT_EQ(entries.size(), 3U);
+    EXPECT_EQ(entries[0].second, aID);
+    EXPECT_EQ(entries[1].second, bID);
+    EXPECT_EQ(entries[2].second, aID);
+    const std::vector<std::string> order { entries[0].first, entries[1].first, entries[2].first };
+    EXPECT_NE(order[0], order[1]);
+    EXPECT_NE(order[1], order[2]);
+    EXPECT_NE(order[0], order[2]);
+    const std::vector<std::string> desired { order[2], order[0], order[1] };
+    auto reorder = [&](const std::vector<std::string>& expected, const std::vector<std::string>& proposed, int fault = 0) {
+        action("X_gerbera.io_ReorderPlaylist", { { "ContainerID", playlist }, { "ExpectedOrder", fmt::format("{}", fmt::join(expected, ",")) }, { "NewOrder", fmt::format("{}", fmt::join(proposed, ",")) } }, fault);
+    };
+    reorder(order, { order[0], order[1] }, 402);
+    reorder(order, { order[0], order[1], order[0] }, 402);
+    reorder(order, { order[0], order[1], aID }, 402);
+    EXPECT_EQ(readBytes(path), original);
+
+    const auto playlistFile = database->findObjectByPath(path, "");
+    ASSERT_TRUE(playlistFile);
+    const auto views = database->getRefObjects(playlistFile->getID(), CdsEntryType::VirtualContainer);
+    const auto view = std::find_if(views.begin(), views.end(), [&](int id) { return std::to_string(id) != playlist; });
+    ASSERT_NE(view, views.end());
+    const auto virtualPlaylist = std::to_string(*view);
+    const auto virtualEntries = occurrences(virtualPlaylist);
+    ASSERT_EQ(virtualEntries.size(), entries.size());
+    reorder(order, { order[1], order[2], order[0] }, 501);
+    EXPECT_EQ(readBytes(path), original);
+    EXPECT_EQ(occurrences(playlist), entries);
+    EXPECT_EQ(occurrences(virtualPlaylist), virtualEntries);
+
+    reorder(order, desired);
+    const auto revised = header + third + first + second;
+    EXPECT_EQ(readBytes(path), revised);
+    reorder(order, { order[2], order[1], order[0] }, 800);
+    EXPECT_EQ(readBytes(path), revised);
+    const std::vector expectedEntries { entries[2], entries[0], entries[1] };
+    EXPECT_EQ(occurrences(playlist), expectedEntries);
+
+    action("DestroyObject", { { "ObjectID", aID } }, 711);
+    action("DestroyObject", { { "ObjectID", playlist } });
+    EXPECT_FALSE(fs::exists(path));
+    EXPECT_TRUE(namedPlaylists(parent, "two").empty());
+    EXPECT_EQ(readBytes(a), audioA);
+    EXPECT_EQ(readBytes(b), audioB);
 }

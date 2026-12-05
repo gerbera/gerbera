@@ -36,6 +36,7 @@ public:
     WritablePlaylistCatalog(std::shared_ptr<Config> config, std::shared_ptr<Database> database);
 
     bool isEnabled() const;
+    bool canEditFile(const fs::path& path) const;
     bool isRoot(const CdsObject& object) const;
     bool needsLayoutRefresh(const CdsObject& file) const;
     std::optional<int> reconcileContainer(const CdsObject& file) const;
@@ -50,7 +51,6 @@ private:
         All };
 
     DirectoryPermission directoryPermission(const fs::path& directory) const;
-    bool canEditFile(const fs::path& path) const;
 
     std::shared_ptr<Config> config;
     std::shared_ptr<Database> database;
