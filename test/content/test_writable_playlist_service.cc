@@ -18,14 +18,13 @@
 
 #include "writable_playlist_test.h"
 
-#include "upnp/upnp_common.h"
 #include "upnp/xml_builder.h"
 
 #include <algorithm>
 #include <fmt/ranges.h>
 #include <stdexcept>
 
-void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths)
+void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths, const char* recursive)
 {
     stop();
     auto rootNode = document.document_element();
@@ -33,8 +32,12 @@ void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths)
     auto imports = rootNode.child("import");
     imports.remove_child("writable-playlist-directories");
     auto section = imports.append_child("writable-playlist-directories");
-    for (const auto& path : paths)
-        section.append_child("add-path").append_attribute("name") = path.c_str();
+    for (const auto& path : paths) {
+        auto entry = section.append_child("add-path");
+        entry.append_attribute("name") = path.c_str();
+        if (recursive)
+            entry.append_attribute("recursive") = recursive;
+    }
     start("grb");
 
     pugi::xml_document scpd;
@@ -91,7 +94,7 @@ std::vector<std::string> WritablePlaylistTest::namedPlaylists(const std::string&
     return containers;
 }
 
-std::string WritablePlaylistTest::create(const std::string& parent, const std::string& title, int fault) const
+std::string WritablePlaylistTest::create(const std::string& parent, const std::string& title, int fault, const char* objectClass) const
 {
     pugi::xml_document elements;
     auto didl = elements.append_child("DIDL-Lite");
@@ -103,7 +106,7 @@ std::string WritablePlaylistTest::create(const std::string& parent, const std::s
     container.append_attribute("parentID") = parent.c_str();
     container.append_attribute("restricted") = "0";
     container.append_child("dc:title").text() = title.c_str();
-    container.append_child("upnp:class").text() = UPNP_CLASS_PLAYLIST_CONTAINER;
+    container.append_child("upnp:class").text() = objectClass;
     const auto response = action("CreateObject", { { "ContainerID", parent }, { "Elements", UpnpXMLBuilder::printXml(didl) } }, fault);
     if (fault)
         return {};
@@ -114,7 +117,7 @@ std::string WritablePlaylistTest::create(const std::string& parent, const std::s
     auto obj = created.document_element().child("container");
     EXPECT_EQ(obj.attribute("id").value(), id);
     EXPECT_EQ(obj.attribute("parentID").value(), parent);
-    EXPECT_STREQ(obj.child_value("upnp:class"), UPNP_CLASS_PLAYLIST_CONTAINER);
+    EXPECT_STREQ(obj.child_value("upnp:class"), objectClass);
     EXPECT_STREQ(obj.child_value("dc:title"), title.c_str());
     EXPECT_FALSE(browse(id).document_element().first_child());
     return id;
@@ -137,7 +140,7 @@ std::string WritablePlaylistTest::append(const std::string& parent, const std::s
 
 TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
 {
-    const auto audio = source / "audio";
+    const auto audio = source / "playlists-other";
     const auto lists = source / "playlists";
     const auto nested = lists / "nested";
     const auto a = audio / "a.wav";
@@ -164,7 +167,7 @@ TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
     const auto ancestor = std::to_string(scanRoot->getParentID());
     const auto trackA = objectID(a);
     const auto trackB = objectID(b);
-    auto scope = [&](const std::vector<std::string>& writable) {
+    auto scope = [&](const std::vector<std::string>& writable, bool folders = false) {
         for (const auto& id : { music, parent, sub, ancestor }) {
             SCOPED_TRACE(id);
             auto result = browse(id, true);
@@ -172,27 +175,61 @@ TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
             ASSERT_TRUE(folder);
             const bool allowed = std::find(writable.begin(), writable.end(), id) != writable.end();
             EXPECT_EQ(folder.attribute("restricted").as_bool(), !allowed);
-            EXPECT_EQ(std::string(folder.child_value("upnp:createClass")), allowed ? UPNP_CLASS_PLAYLIST_CONTAINER : "");
+            std::vector<std::string> classes;
+            for (auto node : folder.children("upnp:createClass")) {
+                EXPECT_STREQ(node.attribute("includeDerived").value(), "0");
+                classes.emplace_back(node.child_value());
+            }
+            std::vector<std::string> expected;
+            if (allowed) {
+                expected.emplace_back(UPNP_CLASS_PLAYLIST_CONTAINER);
+                if (folders)
+                    expected.emplace_back(UPNP_CLASS_CONTAINER_FOLDER);
+            }
+            EXPECT_EQ(classes, expected);
         }
     };
     const std::string title = "Grüße & Mix";
     const auto path = lists / (title + ".m3u8");
     scope({});
+    create(parent, title, 401, UPNP_CLASS_CONTAINER_FOLDER);
     create(parent, title, 401);
     EXPECT_FALSE(fs::exists(path));
 
     startWith({ lists });
     scope({ parent });
+    create(parent, "Disc", 713, UPNP_CLASS_CONTAINER_FOLDER);
     create(sub, title, 713);
     EXPECT_FALSE(fs::exists(nested / path.filename()));
+
+    startWith({ lists }, "yes");
+    scope({ parent, sub }, true);
+    create(music, title, 713, UPNP_CLASS_CONTAINER_FOLDER);
+    EXPECT_FALSE(fs::exists(audio / title));
+    const auto folder = create(sub, "Disc", 0, UPNP_CLASS_CONTAINER_FOLDER);
+    const auto child = create(folder, "Live", 0, UPNP_CLASS_CONTAINER_FOLDER);
+    ASSERT_TRUE(fs::is_directory(nested / "Disc" / "Live"));
+    create(sub, "Disc", 712, UPNP_CLASS_CONTAINER_FOLDER);
+    create(sub, n.filename().string(), 712, UPNP_CLASS_CONTAINER_FOLDER);
+    EXPECT_EQ(objectID(nested / "Disc"), folder);
     auto playlist = create(parent, title);
     EXPECT_EQ(readBytes(path), "#EXTM3U\n");
     append(playlist, trackA);
     append(playlist, trackB);
     append(playlist, trackA);
 
-    startWith({ lists, audio });
+    startWith({ lists, audio }, "no");
     scope({ parent, music });
+    create(parent, "Disc", 713, UPNP_CLASS_CONTAINER_FOLDER);
+    create(child, title, 713);
+    EXPECT_FALSE(fs::exists(nested / "Disc" / "Live" / path.filename()));
+
+    startWith({ lists, audio }, "yes");
+    scope({ parent, music, sub }, true);
+    EXPECT_EQ(objectID(nested / "Disc" / "Live"), child);
+    const auto live = create(child, title);
+    append(live, trackA);
+    EXPECT_EQ(readBytes(nested / "Disc" / "Live" / path.filename()), "#EXTM3U\n../../../../playlists-other/a.wav\n");
     auto other = create(music, title);
     auto entries = browse(playlist);
     auto second = entries.document_element().child("item").next_sibling("item");
@@ -202,7 +239,7 @@ TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
     EXPECT_EQ(readBytes(audio / path.filename()), "#EXTM3U\nb.wav\n");
 
     startWith({ "*" });
-    scope({ parent, music, sub });
+    scope({ parent, music, sub }, true);
     create(ancestor, title, 713);
     EXPECT_FALSE(fs::exists(root / path.filename()));
     create(sub, title);
@@ -217,7 +254,7 @@ TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
     for (auto item : entries.document_element().children("item"))
         order.emplace_back(item.child_value("dc:title"));
     EXPECT_EQ(order, (std::vector<std::string> { "Track A", "Track B", "Track A" }));
-    const std::string expected = "#EXTM3U\n../audio/a.wav\n../audio/b.wav\n../audio/a.wav\n";
+    const std::string expected = "#EXTM3U\n../playlists-other/a.wav\n../playlists-other/b.wav\n../playlists-other/a.wav\n";
     EXPECT_EQ(readBytes(path), expected);
 
     startWith({});

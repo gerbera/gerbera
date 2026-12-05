@@ -57,6 +57,7 @@ TEST_F(PlaylistImportTest, WritableM3u8RejectsUnrepresentableNamesAndProtectedDe
     for (const auto& title : std::vector<std::string> { "", "..", "../other", "/other", "sub\\other", "new\nline", "new\rline", std::string("x\0y", 3), "\xc0\xaf" }) {
         SCOPED_TRACE(title);
         EXPECT_THROW(WritablePlaylist::pathForTitle(source, title), std::system_error);
+        EXPECT_THROW(WritablePlaylist::folderPathForTitle(source, title), std::system_error);
     }
     EXPECT_THROW(WritablePlaylist(source, external).append(media), std::system_error);
     fs::create_symlink(external, playlist);
@@ -72,6 +73,8 @@ TEST_F(PlaylistImportTest, WritableM3u8RejectsUnrepresentableNamesAndProtectedDe
     fs::create_directory_symlink(source, root / "alias");
     EXPECT_THROW(WritablePlaylist(root / "alias", root / "alias/redirected.m3u8").create(), std::system_error);
     EXPECT_FALSE(fs::exists(source / "redirected.m3u8"));
+    EXPECT_THROW(WritablePlaylist::createFolder(root / "alias" / "new"), std::system_error);
+    EXPECT_FALSE(fs::exists(source / "new"));
 }
 
 TEST_F(PlaylistImportTest, WritableM3u8LeavesMalformedFilesAndUnsupportedSourcesUntouched)
@@ -104,6 +107,9 @@ TEST_F(PlaylistImportTest, WritableM3u8RollsBackFailedCatalogUpdates)
     const auto media = root / "track.flac";
     writeBytes(media, "a");
     auto reject = [](const fs::path&) { throw std::runtime_error("catalog unavailable"); };
+    const auto folder = source / "folder";
+    EXPECT_THROW(WritablePlaylist::createFolder(folder, reject), std::runtime_error);
+    EXPECT_FALSE(fs::exists(folder));
     EXPECT_THROW(file.create(reject), std::runtime_error);
     EXPECT_FALSE(fs::exists(playlist));
 

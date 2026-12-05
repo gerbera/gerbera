@@ -47,32 +47,53 @@ WritablePlaylistCatalog::WritablePlaylistCatalog(std::shared_ptr<Config> config,
 
 bool WritablePlaylistCatalog::isEnabled() const
 {
-    return !config->getArrayOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES).empty();
+    return !config->getDictionaryOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES).empty();
 }
 
-WritablePlaylistCatalog::DirectoryPermission WritablePlaylistCatalog::directoryPermission(const fs::path& directory) const
+WritablePlaylistCatalog::DirectoryPermission WritablePlaylistCatalog::directoryPermission(const fs::path& directory, const CdsObject* object) const
 {
     if (!directory.is_absolute())
         return DirectoryPermission::None;
     auto permission = DirectoryPermission::None;
-    for (const auto& path : config->getArrayOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES)) {
+    const auto grants = config->getDictionaryOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES);
+    for (const auto& [path, recursive] : grants) {
         if (path == "*")
-            permission = DirectoryPermission::All;
-        // Ignore a trailing directory separator when matching an explicit path.
-        else if ((fs::path(path) / "") == (directory / ""))
-            return DirectoryPermission::Explicit;
+            continue;
+        const fs::path grant(path);
+        if (recursive == "yes" && (grant == directory.root_path() || isSubDir(directory, grant))) {
+            permission = DirectoryPermission::FoldersAndPlaylists;
+            break;
+        }
+        if ((directory / "") == (grant / ""))
+            permission = DirectoryPermission::Playlists;
+    }
+    if (permission != DirectoryPermission::FoldersAndPlaylists && grants.count("*") && (!object || isImportedDirectory(*object)))
+        permission = DirectoryPermission::FoldersAndPlaylists;
+    if (permission != DirectoryPermission::None) {
+        std::error_code ec;
+        const auto physical = fs::canonical(directory, ec);
+        if (ec || (physical / "") != (directory / ""))
+            return DirectoryPermission::None;
     }
     return permission;
 }
 
-bool WritablePlaylistCatalog::isRoot(const CdsObject& object) const
+bool WritablePlaylistCatalog::isRoot(const CdsObject& object, bool folder) const
 {
-    if (object.getEntryType() != CdsEntryType::Directory)
-        return false;
+    const auto permission = creationPermission(object);
+    return folder ? permission == DirectoryPermission::FoldersAndPlaylists : permission != DirectoryPermission::None;
+}
+
+WritablePlaylistCatalog::DirectoryPermission WritablePlaylistCatalog::creationPermission(const CdsObject& object) const
+{
+    return object.getEntryType() == CdsEntryType::Directory ? directoryPermission(object.getLocation(), &object) : DirectoryPermission::None;
+}
+
+bool WritablePlaylistCatalog::isImportedDirectory(const CdsObject& object) const
+{
     const auto& directory = object.getLocation();
-    const auto permission = directoryPermission(directory);
-    if (permission != DirectoryPermission::All)
-        return permission == DirectoryPermission::Explicit;
+    if (object.getSource() == ObjectSource::User && object.getClass() == UPNP_CLASS_CONTAINER_FOLDER)
+        return true;
     // PC Directory also contains filesystem ancestors created solely for navigation.
     for (auto mode : {
              ConfigVal::IMPORT_AUTOSCAN_MANUAL_LIST,

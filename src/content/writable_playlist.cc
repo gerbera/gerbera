@@ -240,9 +240,51 @@ bool WritablePlaylist::isPlaylistPath(const fs::path& directory, const fs::path&
 
 fs::path WritablePlaylist::pathForTitle(const fs::path& directory, const std::string& title)
 {
-    if (!validLine(title) || title.front() == '.' || title.find_first_of("/\\") != std::string::npos || trimString(title) != title)
+    auto path = folderPathForTitle(directory, title);
+    path += ".m3u8";
+    return path;
+}
+
+fs::path WritablePlaylist::folderPathForTitle(const fs::path& directory, const std::string& title)
+{
+    if (!directory.is_absolute() || !validLine(title) || title.front() == '.' || title.find_first_of("/\\") != std::string::npos || trimString(title) != title)
         throw std::system_error(std::make_error_code(std::errc::invalid_argument), "Invalid playlist title");
-    return directory / (title + ".m3u8");
+    return directory / title;
+}
+
+void WritablePlaylist::createFolder(const fs::path& path, const OnWrite& onWrite)
+{
+    const auto directory = path.parent_path();
+    const auto name = path.filename();
+    folderPathForTitle(directory, name.string());
+    const std::lock_guard lock(playlistMutex);
+    Descriptor parent(directory);
+    if (::mkdirat(parent.fd, name.c_str(), 0777) < 0)
+        throw std::system_error(errno, std::generic_category(), "Create playlist directory");
+    struct stat created { };
+    if (::fstatat(parent.fd, name.c_str(), &created, AT_SYMLINK_NOFOLLOW) < 0)
+        throw std::system_error(errno, std::generic_category(), "Stat new playlist directory");
+    if (!S_ISDIR(created.st_mode))
+        playlistChanged();
+    auto matches = [&](int fd) {
+        struct stat current { };
+        return ::fstatat(fd, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0
+            && current.st_dev == created.st_dev && current.st_ino == created.st_ino;
+    };
+    try {
+        // Pin the inode until indexing and path verification have finished.
+        Descriptor child(::openat(parent.fd, name.c_str(), directoryFlags));
+        if (!matches(Descriptor(directory).fd))
+            playlistChanged();
+        if (onWrite)
+            onWrite(path);
+        if (!matches(Descriptor(directory).fd))
+            playlistChanged();
+    } catch (...) {
+        if (matches(parent.fd) && ::unlinkat(parent.fd, name.c_str(), AT_REMOVEDIR) < 0 && errno != ENOENT)
+            throw std::system_error(errno, std::generic_category(), "Restore playlist directory after import failure");
+        throw;
+    }
 }
 
 void WritablePlaylist::create(const OnWrite& onWrite) const

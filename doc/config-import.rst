@@ -1916,21 +1916,29 @@ Allows UPnP control points to create, edit and delete UTF-8 M3U8 playlists.
 Any control point with access to the service can use the enabled actions.
 The Gerbera process needs write access to each destination.
 
-Use one ``add-path`` per indexed physical directory. Each path grants access to
-that exact directory. For example, to allow two destinations under ``import``:
+Use one ``add-path`` per indexed physical directory. Without a ``recursive``
+attribute, or with ``recursive="no"``, playlist writes are allowed only in
+that exact directory, and folder creation is disabled. Set ``recursive="yes"`` to allow
+folder creation and playlist writes throughout the subtree, including existing
+and future folders. For example, to allow two destinations under ``import``:
 
 .. code:: xml
 
     <writable-playlist-directories>
         <add-path name="/srv/music/Playlists"/>
-        <add-path name="/srv/music/Party Mixes"/>
+        <add-path name="/srv/music/Party Mixes" recursive="yes"/>
     </writable-playlist-directories>
 
-Use a single ``<add-path name="*"/>`` to allow all indexed physical directories.
+Use a single ``<add-path name="*"/>`` to allow playlist and folder creation in
+all imported physical directories. Filesystem ancestors shown only for navigation
+and virtual categories do not qualify.
 Omitting the section or leaving it empty disables the write actions.
 In PC Directory a writable folder advertises ``upnp:createClass`` for
 ``object.container.playlistContainer``. A control point can create a playlist
-there with ``CreateObject``, then append a reference to an indexed local track
+there with ``CreateObject``. Recursive and wildcard grants also advertise
+``object.container.storageFolder``. Use that exact class and a single folder
+name to create a physical subdirectory. Existing names are rejected.
+For a playlist, append a reference to an indexed local track
 with ``CreateReference``. Use the playlist
 container under its physical folder as the write destination. Virtual views
 such as All Playlists can group files with the same name from different folders.

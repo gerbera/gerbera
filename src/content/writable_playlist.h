@@ -36,6 +36,9 @@ public:
     static bool isPlaylistPath(const fs::path& directory, const fs::path& playlist);
     static fs::path pathForTitle(const fs::path& directory, const std::string& title);
 
+    static fs::path folderPathForTitle(const fs::path& directory, const std::string& title);
+    static void createFolder(const fs::path& path, const OnWrite& onWrite = {});
+
     /// @brief An import callback that throws rolls back the file operation.
     void create(const OnWrite& onWrite = {}) const;
     void append(const fs::path& localSource, const OnWrite& onWrite = {}) const;

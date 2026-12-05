@@ -795,7 +795,19 @@
 
     <xs:element name="system-directories" type="path-list"/>
     <xs:element name="visible-directories" type="path-list"/>
-    <xs:element name="writable-playlist-directories" type="path-list"/>
+    <xs:element name="writable-playlist-directories">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="add-path" minOccurs="0" maxOccurs="unbounded">
+                    <xs:complexType>
+                        <xs:attribute name="name" type="xs:string" use="required"/>
+                        <xs:attribute name="recursive" type="boolean" default="no"/>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+            <xs:attribute name="extend" type="boolean" default="no"/>
+        </xs:complexType>
+    </xs:element>
 
     <xs:element name="add-path">
         <xs:complexType>

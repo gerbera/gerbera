@@ -37,7 +37,11 @@ public:
 
     bool isEnabled() const;
     bool canEditFile(const fs::path& path) const;
-    bool isRoot(const CdsObject& object) const;
+    enum class DirectoryPermission { None,
+        Playlists,
+        FoldersAndPlaylists };
+    DirectoryPermission creationPermission(const CdsObject& object) const;
+    bool isRoot(const CdsObject& object, bool folder = false) const;
     bool needsLayoutRefresh(const CdsObject& file) const;
     std::optional<int> reconcileContainer(const CdsObject& file) const;
     /// @brief Resolve a writable playlist view to its indexed M3U8 file.
@@ -48,11 +52,8 @@ public:
     std::shared_ptr<CdsObject> findContainer(int fileID) const;
 
 private:
-    enum class DirectoryPermission { None,
-        Explicit,
-        All };
-
-    DirectoryPermission directoryPermission(const fs::path& directory) const;
+    DirectoryPermission directoryPermission(const fs::path& directory, const CdsObject* object = nullptr) const;
+    bool isImportedDirectory(const CdsObject& object) const;
 
     std::shared_ptr<Config> config;
     std::shared_ptr<Database> database;

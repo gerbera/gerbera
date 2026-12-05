@@ -186,7 +186,7 @@ public:
 
 #ifdef HAVE_JS
     /// @brief Create and synchronously import an empty playlist below its indexed parent.
-    std::shared_ptr<CdsObject> createPlaylist(const std::shared_ptr<CdsObject>& parent, const std::string& title);
+    std::shared_ptr<CdsObject> createPlaylist(const std::shared_ptr<CdsObject>& parent, const std::string& title, bool folder = false);
     /// @brief Append a local media occurrence and return its ID in the requested view.
     int appendPlaylistReference(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& source);
     /// @brief Persist the supplied order of occurrences and synchronize all views.

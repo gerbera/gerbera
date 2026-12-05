@@ -64,6 +64,7 @@
 #include <iterator>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #endif
 
 ContentDirectoryService::ContentDirectoryService(const std::shared_ptr<ContentManager>& content,
@@ -136,7 +137,7 @@ public:
     }
 
     std::shared_ptr<CdsObject> item() const { return loadObject("ObjectID", UPNP_E_NO_SUCH_ID); }
-    std::string playlistTitle() const;
+    std::pair<std::string, bool> creationMetadata() const;
     std::vector<int> order(const char* name) const;
 
 private:
@@ -157,7 +158,7 @@ bool ContentDirectoryService::PlaylistWriteRequest::hasSimpleContent(pugi::xml_n
     return !child || ((child.type() == pugi::node_pcdata || child.type() == pugi::node_cdata) && !child.next_sibling());
 }
 
-std::string ContentDirectoryService::PlaylistWriteRequest::playlistTitle() const
+std::pair<std::string, bool> ContentDirectoryService::PlaylistWriteRequest::creationMetadata() const
 {
     const UpnpException badMetadata(UPNP_E_BAD_METADATA, "Bad metadata");
     pugi::xml_document didl;
@@ -195,9 +196,10 @@ std::string ContentDirectoryService::PlaylistWriteRequest::playlistTitle() const
         if (!hasSimpleContent(child))
             throw badMetadata;
     }
-    if (!title || !*title.child_value() || std::string_view(objectClass.child_value()) != UPNP_CLASS_PLAYLIST_CONTAINER)
+    const std::string_view cls = objectClass.child_value();
+    if (!title || !*title.child_value() || (cls != UPNP_CLASS_PLAYLIST_CONTAINER && cls != UPNP_CLASS_CONTAINER_FOLDER))
         throw badMetadata;
-    return title.child_value();
+    return { title.child_value(), cls == UPNP_CLASS_CONTAINER_FOLDER };
 }
 
 int ContentDirectoryService::PlaylistWriteRequest::objectID(std::string_view value)
@@ -272,15 +274,18 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
         const auto occurrenceParent = action == PlaylistAction::Destroy ? catalog->occurrenceParent(*target) : nullptr;
         const auto& parent = occurrenceParent ? occurrenceParent : target;
         if (action == PlaylistAction::Create) {
-            if (!catalog->isRoot(*parent) || !quirks->isVisible(parent->getLocation()))
+            if (!quirks->isVisible(parent->getLocation()))
                 throw restricted;
-            const auto title = args.playlistTitle();
-            if (!quirks->isVisible(WritablePlaylist::pathForTitle(parent->getLocation(), title)))
+            const auto [title, folder] = args.creationMetadata();
+            if (!catalog->isRoot(*parent, folder))
                 throw restricted;
-            const auto playlist = content->createPlaylist(parent, title);
-            std::static_pointer_cast<CdsContainer>(playlist)->setChildCount(0);
-            result.append_child("ObjectID").text().set(playlist->getID());
-            result.append_child("Result").text().set(xmlBuilder->renderDidl({ playlist }, { "*" }, stringLimit, quirks).c_str());
+            const auto path = folder ? WritablePlaylist::folderPathForTitle(parent->getLocation(), title) : WritablePlaylist::pathForTitle(parent->getLocation(), title);
+            if (!quirks->isVisible(path))
+                throw restricted;
+            const auto created = content->createPlaylist(parent, title, folder);
+            std::static_pointer_cast<CdsContainer>(created)->setChildCount(0);
+            result.append_child("ObjectID").text().set(created->getID());
+            result.append_child("Result").text().set(xmlBuilder->renderDidl({ created }, { "*" }, stringLimit, quirks).c_str());
         } else {
             const auto playlist = catalog->source(*parent);
             if (!playlist || !quirks->isVisible(playlist->getLocation()))

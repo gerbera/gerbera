@@ -20,14 +20,15 @@
 #define GERBERA_WRITABLE_PLAYLIST_TEST_H
 
 #include "playlist_import_test.h"
+#include "upnp/upnp_common.h"
 
 class WritablePlaylistTest : public PlaylistImportTest {
 protected:
-    void startWith(const std::vector<fs::path>& paths);
+    void startWith(const std::vector<fs::path>& paths, const char* recursive = nullptr);
     pugi::xml_document action(const char* name, const std::map<std::string, std::string>& params, int fault = 0) const;
     pugi::xml_document browse(const std::string& id, bool metadata = false) const;
     std::vector<std::string> namedPlaylists(const std::string& parent, const std::string& title) const;
-    std::string create(const std::string& parent, const std::string& title, int fault = 0) const;
+    std::string create(const std::string& parent, const std::string& title, int fault = 0, const char* objectClass = UPNP_CLASS_PLAYLIST_CONTAINER) const;
     std::string append(const std::string& parent, const std::string& item, int fault = 0) const;
 };
 

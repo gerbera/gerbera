@@ -422,16 +422,22 @@ void UpnpXMLBuilder::renderObject(
 #ifdef HAVE_JS
     if (writablePlaylists->isEnabled()) {
         if (obj->isContainer()) {
-            const bool root = writablePlaylists->isRoot(*obj);
+            const auto permission = writablePlaylists->creationPermission(*obj);
+            const bool root = permission != WritablePlaylistCatalog::DirectoryPermission::None;
             const auto source = root ? obj : writablePlaylists->source(*obj);
             if (source && (!quirks || quirks->isVisible(source->getLocation()))) {
                 result.attribute("restricted") = "0";
                 if (root && (allObjProps || std::any_of(filter.begin(), filter.end(), [](const auto& property) {
                         return property == "upnp:createClass" || startswith(property, "upnp:createClass@");
                     }))) {
-                    auto createClass = result.append_child("upnp:createClass");
-                    createClass.append_attribute("includeDerived") = "0";
-                    createClass.text().set(UPNP_CLASS_PLAYLIST_CONTAINER);
+                    auto addCreateClass = [&](const char* cls) {
+                        auto createClass = result.append_child("upnp:createClass");
+                        createClass.append_attribute("includeDerived") = "0";
+                        createClass.text().set(cls);
+                    };
+                    addCreateClass(UPNP_CLASS_PLAYLIST_CONTAINER);
+                    if (permission == WritablePlaylistCatalog::DirectoryPermission::FoldersAndPlaylists)
+                        addCreateClass(UPNP_CLASS_CONTAINER_FOLDER);
                 }
             }
         } else if (obj->getEntryType() == CdsEntryType::VirtualItem && obj->getRefID() > CDS_ID_ROOT) {

@@ -1532,30 +1532,43 @@ std::shared_ptr<CdsObject> ContentManager::importWritablePlaylist(const fs::path
     return playlist;
 }
 
-std::shared_ptr<CdsObject> ContentManager::createPlaylist(const std::shared_ptr<CdsObject>& parent, const std::string& title)
+std::shared_ptr<CdsObject> ContentManager::createPlaylist(const std::shared_ptr<CdsObject>& parent, const std::string& title, bool folder)
 {
     const auto lock = std::scoped_lock(playlistImportMutex, nameUpdateMutex);
     if (shutdownFlag || !layoutEnabled)
         throw std::runtime_error("Playlist import is unavailable");
     auto root = database->loadObject(parent->getID());
     const auto catalog = context->getWritablePlaylists();
-    if (!catalog->isRoot(*root))
+    if (parent->getLocation() != root->getLocation() || !catalog->isRoot(*root, folder))
         throw std::system_error(std::make_error_code(std::errc::permission_denied), "Restricted playlist directory");
 
     fs::path created;
     std::shared_ptr<CdsObject> container;
     try {
-        WritablePlaylist(root->getLocation(), WritablePlaylist::pathForTitle(root->getLocation(), title)).create([&](const fs::path& path) {
-            created = path;
-            auto file = importWritablePlaylist(path);
-            container = catalog->findContainer(file->getID());
-            if (!container || container->getParentID() != parent->getID())
-                throw std::runtime_error("The writable playlist container was not imported");
-        });
+        if (folder) {
+            WritablePlaylist::createFolder(WritablePlaylist::folderPathForTitle(root->getLocation(), title), [&](const fs::path& path) {
+                created = path;
+                container = database->loadObject(database->ensurePathExistence(path, nullptr));
+                if (container->getParentID() != root->getID() || container->getEntryType() != CdsEntryType::Directory)
+                    throw std::runtime_error("The writable directory was not imported under its parent");
+                container->setClass(UPNP_CLASS_CONTAINER_FOLDER);
+                container->setSource(ObjectSource::User);
+                container->setFlag(ObjectFlag::PersistentContainer);
+                database->updateObject(container, nullptr);
+            });
+        } else {
+            WritablePlaylist(root->getLocation(), WritablePlaylist::pathForTitle(root->getLocation(), title)).create([&](const fs::path& path) {
+                created = path;
+                auto file = importWritablePlaylist(path);
+                container = catalog->findContainer(file->getID());
+                if (!container || container->getParentID() != parent->getID())
+                    throw std::runtime_error("The writable playlist container was not imported");
+            });
+        }
     } catch (...) {
-        // The writer removes its new file before propagating an import failure.
+        // The writer removes its new entry before propagating an import failure.
         if (!created.empty() && !fs::exists(created)) {
-            if (auto file = database->findObjectByPath(created, UNUSED_CLIENT_GROUP, DbFileType::File))
+            if (auto file = database->findObjectByPath(created, UNUSED_CLIENT_GROUP, folder ? DbFileType::Directory : DbFileType::File))
                 removeObject(findAutoscanDirectory(created), file, created, false, false);
         }
         throw;

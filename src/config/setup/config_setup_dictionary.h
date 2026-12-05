@@ -135,6 +135,20 @@ public:
     std::string getCurrentValue() const override;
 };
 
+/// @brief Writable physical directories, retaining the editor slots of the legacy path array.
+class ConfigWritableDirectoriesSetup : public ConfigDictionarySetup {
+public:
+    using ConfigDictionarySetup::ConfigDictionarySetup;
+    // Keep the database key of the original path array.
+    std::string getUniquePath() const override { return xpath; }
+    void makeOption(const pugi::xml_node& root, const std::shared_ptr<Config>& config,
+        const std::map<std::string, std::string>* arguments = nullptr) override;
+    void makeOption(std::string value, const std::shared_ptr<Config>& config,
+        const std::map<std::string, std::string>* arguments = nullptr) override;
+    bool updateDetail(const std::string& item, std::string& value, const std::shared_ptr<Config>& config,
+        const std::map<std::string, std::string>* arguments = nullptr) override;
+};
+
 /// @brief Import mappings whose persisted edits follow their dictionary key across upgrades.
 class ConfigKeyedDictionarySetup : public ConfigDictionarySetup {
     std::map<std::size_t, std::string> originalKeys;
