@@ -39,6 +39,7 @@
 #include "config/result/client_config.h"
 #include "config/result/transcoding.h"
 #include "config/setup/config_setup_boxlayout.h"
+#include "config/setup/config_setup_dictionary.h"
 #include "config/setup/config_setup_enum.h"
 #include "config/setup/config_setup_path.h"
 #include "config_definition.h"
@@ -583,6 +584,9 @@ void ConfigManager::updateConfigFromDatabase(const std::shared_ptr<Database>& da
     auto self = getSelf();
     origValues.clear();
     log_info("Loading {} configuration items from database", values.size());
+
+    for (const auto& dictionary : definition->getConfigSetupList<ConfigKeyedDictionarySetup>())
+        dictionary->bindDatabaseKeys(values, self);
 
     for (auto&& cfgValue : values) {
         try {

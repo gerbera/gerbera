@@ -34,6 +34,13 @@
 #include "upnp/xml_builder.h"
 #include "util/tools.h"
 
+#ifndef HAVE_CURL
+#include "iohandler/io_handler.h"
+#include "request_handler/request_handler.h"
+
+#include <array>
+#endif
+
 #ifdef HAVE_CURL
 #include <curl/curl.h>
 #endif
@@ -79,6 +86,7 @@ public:
 
 class PlaylistImportServer : public Server {
 public:
+    using Server::createRequestHandler;
     using Server::getVirtualUrl;
     using Server::Server;
 
@@ -254,6 +262,32 @@ std::string PlaylistImportTest::resourceUrl(const std::shared_ptr<CdsObject>& ob
     if (!item)
         throw std::runtime_error("A media item is required for HTTP resource validation");
     return server->resourceUrl(item);
+}
+
+std::string PlaylistImportTest::webResponse(const std::string& target) const
+{
+#ifdef HAVE_CURL
+    return httpRequest(serverUrl() + target);
+#else
+    // Exercise the same web route when the build has no HTTP client.
+    auto handler = server->createRequestHandler(target.c_str(), nullptr);
+    auto stream = handler->open(target.c_str(), nullptr, UPNP_READ);
+    if (!stream)
+        throw std::runtime_error("Missing web response");
+
+    std::array<std::byte, 8192> buffer;
+    std::string body;
+    while (true) {
+        const auto count = stream->read(buffer.data(), buffer.size());
+        if (count == GRB_READ_END)
+            break;
+        if (count < 0)
+            throw std::runtime_error(fmt::format("Web response read failed after {} bytes", body.size()));
+        body.append(reinterpret_cast<const char*>(buffer.data()), count);
+    }
+    stream->close();
+    return body;
+#endif
 }
 
 std::string PlaylistImportTest::resourceBytes(const std::shared_ptr<CdsObject>& object) const

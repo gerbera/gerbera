@@ -274,7 +274,7 @@ public:
     /* config methods */
     virtual std::vector<ConfigValue> getConfigValues() = 0;
     virtual void removeConfigValue(const std::string& item) = 0;
-    virtual void updateConfigValue(const std::string& key, const std::string& item, const std::string& value, const std::string& status = "unchanged") = 0;
+    virtual void updateConfigValue(const std::string& key, const std::string& item, const std::string& value, const std::string& status = "unchanged", const std::string& originalKey = {}) = 0;
 
     /* clients methods */
     virtual std::vector<ClientObservation> getClients() = 0;

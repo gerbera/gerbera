@@ -63,6 +63,7 @@ protected:
 #endif
     bool importsIdle() const;
     std::vector<std::shared_ptr<CdsObject>> children(int id) const;
+    std::string webResponse(const std::string& target) const;
     std::string resourceUrl(const std::shared_ptr<CdsObject>& item) const;
     std::string resourceBytes(const std::shared_ptr<CdsObject>& item) const;
 #ifdef HAVE_CURL

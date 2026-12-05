@@ -233,7 +233,6 @@ public:
     explicit DictionaryOption() = default;
     explicit DictionaryOption(const std::map<std::string, std::string>& option)
         : option(option)
-        , origSize(option.size())
     {
         std::size_t i = 0;
         for (auto&& [key, val] : option) {
@@ -244,11 +243,13 @@ public:
 
     std::map<std::string, std::string> getDictionaryOption(bool forEdit = false) const override;
 
-    std::string getKey(std::size_t index)
+    std::string getKey(std::size_t index) const
     {
-        return indexMap[index];
+        auto it = indexMap.find(index);
+        return it == indexMap.end() ? "" : it->second;
     }
 
+    bool bindKey(std::size_t index, const std::string& key);
     std::size_t getEditSize() const;
 
     void setKey(std::size_t keyIndex, const std::string& newKey);
@@ -257,7 +258,6 @@ public:
 
 private:
     std::map<std::string, std::string> option;
-    std::size_t origSize;
     std::map<std::size_t, std::string> indexMap;
 };
 

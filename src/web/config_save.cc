@@ -87,12 +87,14 @@ bool Web::ConfigSave::processPageAction(Json::Value& element, const std::string&
                 auto orig = fmt::format("data[{}][{}]", i, "origValue");
                 log_debug("found option to update {}", cs->getUniquePath());
 
+                const auto originalKey = cs->getOriginalKey(parItem, param(value));
                 if (!param(orig).empty()) {
                     config->setOrigValue(parItem, param(orig));
                 }
                 std::string parValue = param(value);
                 auto statusList = splitString(param(status), ',');
                 std::string parStatus = statusList[0];
+                const bool adding = parStatus == STATUS_ADDED || parStatus == STATUS_MANUAL;
                 bool update = parStatus == STATUS_CHANGED;
                 std::map<std::string, std::string> arguments { { "status", param(status) } };
                 if (parStatus == STATUS_KILLED || statusList.back() == STATUS_KILLED) {
@@ -121,16 +123,15 @@ bool Web::ConfigSave::processPageAction(Json::Value& element, const std::string&
                     } else {
                         success = true;
                     }
-                } else if (parStatus == STATUS_ADDED || parStatus == STATUS_MANUAL) {
+                } else if (adding) {
                     // add new value
-                    database->updateConfigValue(cs->getUniquePath(), parItem, parValue, std::string(STATUS_MANUAL));
                     log_debug("added {}", parItem);
                     success = false;
                     update = true;
                 } else if (parStatus == STATUS_REMOVED) {
                     // remove value
                     cs->updateDetail(parItem, parValue, config, &arguments);
-                    database->updateConfigValue(cs->getUniquePath(), parItem, parValue, parStatus);
+                    database->updateConfigValue(cs->getUniquePath(), parItem, parValue, parStatus, originalKey);
                     log_debug("removed {}", parItem);
                     success = true;
                 }
@@ -147,7 +148,9 @@ bool Web::ConfigSave::processPageAction(Json::Value& element, const std::string&
                         }
                     }
                     if (parStatus == STATUS_CHANGED && success) {
-                        database->updateConfigValue(cs->getUniquePath(), parItem, param(value), param(status));
+                        database->updateConfigValue(cs->getUniquePath(), parItem, param(value), param(status), originalKey);
+                    } else if (adding && (success || originalKey.empty())) {
+                        database->updateConfigValue(cs->getUniquePath(), parItem, param(value), std::string(STATUS_MANUAL), originalKey);
                     }
                 }
             }
