@@ -33,6 +33,7 @@ Gerbera - https://gerbera.io/
 #include <fstream>
 #include <sstream>
 #include <sys/stat.h>
+#include <system_error>
 #include <unistd.h>
 
 #ifdef __HAIKU__
@@ -147,6 +148,20 @@ GrbFile::GrbFile(fs::path path)
 {
 }
 
+GrbFile::GrbFile(fs::path path, int descriptor)
+    : GrbFile(std::move(path))
+{
+    int duplicate = ::fcntl(descriptor, F_DUPFD_CLOEXEC, 0);
+    if (duplicate < 0)
+        throw std::system_error(errno, std::generic_category(), "Duplicate file descriptor");
+    fd = ::fdopen(duplicate, "rb");
+    if (!fd) {
+        auto error = errno;
+        ::close(duplicate);
+        throw std::system_error(error, std::generic_category(), "Open file descriptor for reading");
+    }
+}
+
 GrbFile::~GrbFile()
 {
     close();
@@ -197,7 +212,7 @@ std::FILE* GrbFile::open(const char* mode, bool fail)
 }
 
 // RFC 3629: reject overlong sequences, surrogates and values above U+10FFFF.
-static bool isUtf8(const std::string& text)
+bool isUtf8(const std::string& text)
 {
     std::size_t i = 0;
     while (i < text.size()) {

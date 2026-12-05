@@ -278,7 +278,8 @@ private:
         const std::shared_ptr<CdsContainer>& parent,
         const std::string& contentType,
         bool reconcileExisting);
-    void fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task);
+    /// @return Whether the requested playlist was parsed, or no playlist was required.
+    bool fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task, const fs::path& requiredPlaylist, std::unordered_set<int>* deferredRemovals);
     void updateFanArt(const std::shared_ptr<StateCache>& stateCache, bool isDir);
     /// @brief Select and store artwork for a container using the configured source order.
     void assignMediaArtwork(
@@ -320,6 +321,8 @@ public:
 
     /// @brief Whether the object's class or configured content type identifies media or a playlist.
     bool isMediaOrPlaylistItem(const std::shared_ptr<CdsObject>& obj) const;
+    /// Whether the item's class or MIME content mapping identifies a playlist.
+    bool isPlaylistItem(const std::shared_ptr<CdsObject>& obj) const;
 
     /// @brief initialise import service with runtime properties
     void run(
@@ -352,16 +355,18 @@ public:
         const fs::directory_entry& dirEntry,
         const std::string& upnpClass);
 
-    /// @brief create layout of a single itme
+    /// @brief create layout of a single item
     /// @param state item state
     /// @param object object to create layout used to make code compatible with legacy scan
     /// @param parent parent container
     /// @param task import task associated
-    void fillSingleLayout(
+    /// @return Whether the playlist parser completed for this item.
+    bool fillSingleLayout(
         const std::shared_ptr<ContentState>& state,
         std::shared_ptr<CdsObject> object,
         const std::shared_ptr<CdsContainer>& parent,
-        const std::shared_ptr<GenericTask>& task);
+        const std::shared_ptr<GenericTask>& task,
+        std::unordered_set<int>* deferredRemovals = nullptr);
 
     /// @brief check whether file is hiddem
     bool isHiddenFile(

@@ -55,6 +55,8 @@ private:
 
 public:
     explicit GrbFile(fs::path path);
+    /// Read from a duplicate of an open descriptor. The caller retains its descriptor.
+    GrbFile(fs::path path, int descriptor);
     ~GrbFile();
 
     GrbFile(const GrbFile&) = delete;
@@ -100,6 +102,8 @@ public:
     /// @return aboslute path to the given executable or nullptr of it was not found
     bool findInPath();
 };
+
+bool isUtf8(const std::string& text);
 
 std::string rtrimPath(std::string& s, unsigned char sep = '/');
 /// @brief Checks if the given path is a subdirectory of the other

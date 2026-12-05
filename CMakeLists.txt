@@ -238,6 +238,10 @@ add_library(
     src/content/scripting/xml_playlist.h
     src/content/update_manager.cc
     src/content/update_manager.h
+    src/content/writable_playlist.cc
+    src/content/writable_playlist.h
+    src/content/writable_playlist_catalog.cc
+    src/content/writable_playlist_catalog.h
     src/context.cc
     src/context.h
     src/contrib/md5/md5.c

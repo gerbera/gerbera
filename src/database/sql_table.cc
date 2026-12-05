@@ -237,6 +237,9 @@ std::vector<std::string> Object2Table::getWhere(
 std::vector<std::string> Metadata2Table::getWhere(
     const std::shared_ptr<CdsObject>& obj) const
 {
+    const auto id = rowData.find(MetadataColumn::Id);
+    if (id != rowData.end())
+        return { columnMapper->getClause(MetadataColumn::ItemId, obj->getID(), true), columnMapper->getClause(MetadataColumn::Id, id->second, true) };
     const auto name = rowData.find(MetadataColumn::PropertyName);
     if (name != rowData.end()) {
         return {

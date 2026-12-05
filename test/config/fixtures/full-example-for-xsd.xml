@@ -468,6 +468,10 @@
             <add-path name="/var"/>
         </system-directories>
         <visible-directories/>
+        <writable-playlist-directories>
+            <add-path name="/srv/music/Playlists"/>
+            <add-path name="/srv/music/Collections" recursive="yes"/>
+        </writable-playlist-directories>
         <resources case-sensitive="false">
             <order>
                 <handler name="Default"/>
