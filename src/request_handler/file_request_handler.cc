@@ -44,6 +44,7 @@
 #include "database/db_param.h"
 #include "exceptions.h"
 #include "iohandler/file_io_handler.h"
+#include "iohandler/playback_file_io_handler.h"
 #include "iohandler/seekable_transcode_io_handler.h"
 #include "metadata/metadata_handler.h"
 #include "metadata/metadata_service.h"
@@ -59,10 +60,6 @@
 #include "web/session_manager.h"
 
 #include <algorithm>
-#include <array>
-#include <cstdint>
-#include <cstdio>
-#include <exception>
 #include <utility>
 
 #ifdef HAVE_ZIP
@@ -74,98 +71,6 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
-
-namespace {
-
-/// Count a direct media request only after it has read more than a small
-/// metadata probe. A seek to a distant tag does not itself transfer any bytes.
-class PlaybackFileIOHandler final : public FileIOHandler {
-public:
-    PlaybackFileIOHandler(std::shared_ptr<Content> content, std::shared_ptr<CdsObject> object,
-        std::string group, off_t offset, std::uintmax_t size, bool flac)
-        : FileIOHandler(object->getLocation(), offset)
-        , content(std::move(content))
-        , object(std::move(object))
-        , group(std::move(group))
-        , size(size)
-        , flac(flac)
-    {
-    }
-
-    void open(UpnpOpenFileMode_t mode) override
-    {
-        FileIOHandler::open(mode);
-        audioStart = flac ? flacAudioStart() : 0;
-        remaining = std::min(size - audioStart, PlaybackThreshold);
-    }
-
-    grb_read_t read(std::byte* buf, std::size_t length) override
-    {
-        const auto count = FileIOHandler::read(buf, length);
-        if (count <= 0 || !remaining)
-            return count;
-
-        auto bytes = static_cast<std::uintmax_t>(count);
-        if (audioStart) {
-            const auto end = tell();
-            if (end < 0 || static_cast<std::uintmax_t>(end) <= audioStart)
-                return count;
-            bytes = std::min(bytes, static_cast<std::uintmax_t>(end) - audioStart);
-        }
-        remaining -= std::min(remaining, bytes);
-        if (!remaining) {
-            try {
-                content->triggerPlayHook(group, object);
-            } catch (const std::exception& ex) {
-                log_error("Failed to record playback for {}: {}", object->getID(), EX(ex));
-            }
-        }
-        return count;
-    }
-
-private:
-    // Native FLAC (RFC 9639): skip block payloads, including pictures, without
-    // moving the client's file position. Never search inside artwork for sync.
-    std::uintmax_t flacAudioStart() const
-    {
-        std::array<unsigned char, 4> header {};
-        const auto readHeader = [&](std::uintmax_t pos) {
-            return pread(fileno(f), header.data(), header.size(), static_cast<off_t>(pos)) == 4;
-        };
-        if (!readHeader(0) || header != std::array<unsigned char, 4> { 'f', 'L', 'a', 'C' })
-            return size;
-
-        std::uintmax_t pos = 4;
-        // Bound the work even on a corrupt file full of zero-length blocks.
-        for (int i = 0; i < 4096 && pos < size && readHeader(pos); ++i) {
-            const auto type = header[0] & 0x7f;
-            const auto length = (header[1] << 16) | (header[2] << 8) | header[3];
-            // Only the first block may be STREAMINFO, always 34 bytes.
-            if ((i == 0) != (type == 0) || (type == 0 && length != 34) || type == 127)
-                break;
-            pos += header.size() + length;
-            if (header[0] & 0x80) {
-                if (pos < size && readHeader(pos) && header[0] == 0xff && (header[1] & 0xfe) == 0xf8)
-                    return pos;
-                break;
-            }
-        }
-        // An unknown boundary must not turn a metadata read into a play.
-        return size;
-    }
-
-    // Bound the delay for normal streams, but count complete short clips too.
-    static constexpr std::uintmax_t PlaybackThreshold = 64 * 1024;
-    std::shared_ptr<Content> content;
-    std::shared_ptr<CdsObject> object;
-    std::string group;
-    const std::uintmax_t size;
-    const bool flac;
-    std::uintmax_t audioStart {};
-    std::uintmax_t remaining {};
-};
-
-} // namespace
 
 FileRequestHandler::FileRequestHandler(
     const std::shared_ptr<Content>& content,
