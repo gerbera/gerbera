@@ -155,6 +155,24 @@ protected:
             fs::remove(resourceFile, error);
         }
     }
+    std::shared_ptr<CdsItem> addAudioFile(const std::string& payload)
+    {
+        resourceFile = fs::temp_directory_path() / ("grb-playlist-http-" + generateRandomId() + ".wav");
+        GrbFile(resourceFile).writeBinaryFile(reinterpret_cast<const std::byte*>(payload.data()), payload.size());
+        auto physical = std::make_shared<CdsItem>(CdsEntryType::File);
+        physical->setID(42);
+        physical->setClass(UPNP_CLASS_AUDIO_ITEM);
+        physical->setTitle("Physical track");
+        physical->setLocation(resourceFile, CdsEntryType::File);
+        physical->setMimeType("audio/x-wav");
+        auto resource = std::make_shared<CdsResource>(ContentHandler::DEFAULT, ResourcePurpose::Content);
+        resource->addAttribute(ResourceAttribute::PROTOCOLINFO, "http-get:*:audio/x-wav:*");
+        resource->addAttribute(ResourceAttribute::SIZE, std::to_string(payload.size()));
+        physical->addResource(resource);
+        database->objects[42] = physical;
+        return physical;
+    }
+
     fs::path resourceFile;
     std::shared_ptr<PlaylistUpdateConfig> config;
     std::shared_ptr<PlaylistUpdateDatabase> database;
@@ -349,23 +367,42 @@ TEST_F(PlaylistUpdateTest, WritableCloseKeepsMediaAndPlaylistIdentityButDeletion
 }
 #endif
 
+TEST_F(PlaylistUpdateTest, MediaReadsIgnoreProbesAndCountPlaybackOncePerRequest)
+{
+    addAudioFile(std::string(128 * 1024, 'P'));
+    FileRequestHandler handler(content, nullptr, nullptr, nullptr);
+    constexpr auto url = "/media/object_id/42/res_id/0/group/diagnostic";
+    std::array<std::byte, 4096> bytes {};
+    auto probe = handler.open(url, nullptr, UPNP_READ);
+    probe->open(UPNP_READ);
+    EXPECT_TRUE(content->played.empty());
+    EXPECT_EQ(probe->read(bytes.data(), bytes.size()), 4096);
+    probe->seek(-4096, SEEK_END);
+    EXPECT_EQ(probe->read(bytes.data(), bytes.size()), 4096);
+    EXPECT_EQ(probe->read(bytes.data(), bytes.size()), GRB_READ_END);
+    probe->close();
+    EXPECT_TRUE(content->played.empty());
+
+    auto stream = handler.open(url, nullptr, UPNP_READ);
+    stream->open(UPNP_READ);
+    for (int i = 0; i < 15; ++i)
+        ASSERT_EQ(stream->read(bytes.data(), bytes.size()), 4096);
+    EXPECT_TRUE(content->played.empty());
+    EXPECT_EQ(stream->read(bytes.data(), bytes.size()), 4096);
+    EXPECT_EQ(content->played, (std::vector<int> { 42 }));
+    EXPECT_EQ(content->playedGroup, "diagnostic");
+    stream->seek(0, SEEK_SET);
+    EXPECT_EQ(stream->read(bytes.data(), bytes.size()), 4096);
+    stream->close();
+    EXPECT_EQ(content->played, (std::vector<int> { 42 }));
+}
+
 TEST_F(PlaylistUpdateTest, SourceHintPreservesLivePlaylistIdentityAndSurvivesPositionRemoval)
 {
     const std::string payload(1672, 'P');
     constexpr auto fixtureDate = "2022-04-01T00:00:00";
-    resourceFile = fs::temp_directory_path() / ("grb-playlist-http-" + generateRandomId() + ".wav");
-    GrbFile(resourceFile).writeBinaryFile(reinterpret_cast<const std::byte*>(payload.data()), payload.size());
-    auto physical = std::make_shared<CdsItem>(CdsEntryType::File);
-    physical->setID(42);
-    physical->setTitle("Physical track");
+    auto physical = addAudioFile(payload);
     physical->addMetaData(MetadataFields::M_DATE, fixtureDate);
-    physical->setLocation(resourceFile, CdsEntryType::File);
-    physical->setMimeType("audio/x-wav");
-    auto resource = std::make_shared<CdsResource>(ContentHandler::DEFAULT, ResourcePurpose::Content);
-    resource->addAttribute(ResourceAttribute::PROTOCOLINFO, "http-get:*:audio/x-wav:*");
-    resource->addAttribute(ResourceAttribute::SIZE, std::to_string(payload.size()));
-    physical->addResource(resource);
-    database->objects[42] = physical;
     auto position = std::make_shared<CdsItem>(CdsEntryType::VirtualItem);
     physical->copyTo(position);
     position->setID(64);
@@ -469,7 +506,7 @@ TEST_F(PlaylistUpdateTest, SourceHintPreservesLivePlaylistIdentityAndSurvivesPos
         auto other = std::make_shared<CdsResource>(ContentHandler::DEFAULT, purpose);
         EXPECT_EQ(xml->renderResourceURL(*position, *other, {}, "diagnostic").find("/source_id/"), std::string::npos);
     }
-    resource->addAttribute(ResourceAttribute::OFFSET, "1");
+    physical->getResource(ResourcePurpose::Content)->addAttribute(ResourceAttribute::OFFSET, "1");
     EXPECT_THROW(handler.open(positionUrl.c_str(), nullptr, UPNP_READ), ObjectNotFoundException);
     physical->setResources(position->getResources());
     physical->setLocation(resourceFile, CdsEntryType::ExtraFile);
