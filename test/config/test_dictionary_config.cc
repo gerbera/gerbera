@@ -19,7 +19,12 @@
 
 #include "playlist_import_test.h"
 
+#include "config/config.h"
+#include "config/config_definition.h"
 #include "config/config_setup.h"
+#include "config/config_val.h"
+#include "content/content.h"
+#include "context.h"
 #include "database/sql_database.h"
 #include "upnp/xml_builder.h"
 #include "util/tools.h"
@@ -192,3 +197,51 @@ TEST_F(DictionaryConfigUpgrade, RestoresSavedMappingsByKey)
         EXPECT_TRUE(match->originalKey.empty());
     }
 }
+
+#ifdef HAVE_JS
+TEST_F(DictionaryConfigUpgrade, RestoresLegacyWritableDirectoriesAtTheirOriginalEditorSlots)
+{
+    const std::string option = "/import/writable-playlist-directories";
+    const std::string rows = option + "/add-path";
+    auto imports = document.child("config").child("import");
+    imports.remove_child("writable-playlist-directories");
+    auto paths = imports.append_child("writable-playlist-directories");
+    paths.append_child("add-path").append_attribute("name") = "/z";
+    auto sibling = paths.append_child("add-path");
+    sibling.append_attribute("name") = "/a";
+    sibling.append_attribute("recursive") = "yes";
+    ASSERT_NO_FATAL_FAILURE(openEditor({}));
+    database->updateConfigValue(option, rows + "[0]/attribute::name", "/changed", "changed");
+    database->updateConfigValue(option, rows + "[4]/attribute::name", "/extra", "manual");
+    stop();
+    ASSERT_NO_FATAL_FAILURE(openEditor({}));
+    const auto context = content->getContext();
+    const auto activeConfig = context->getConfig();
+    const auto id = ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES;
+    Mappings expected { { "/a", "yes" }, { "/changed", "no" }, { "/extra", "no" } };
+    EXPECT_EQ(activeConfig->getDictionaryOption(id), expected);
+
+    std::map<std::string, Json::Value> fields;
+    const auto items = request({ { "req_type", "config_load" } })["values"]["item"];
+    for (const auto& field : items)
+        fields.emplace(field["item"].asString(), field);
+    EXPECT_EQ(fields.at(rows + "[2]/attribute::name")["value"].asString(), "");
+    EXPECT_EQ(fields.at(rows + "[4]/attribute::name")["value"].asString(), "/extra");
+    const auto flag = rows + "[4]/attribute::recursive";
+    save({ { fields.at(flag), "changed", "yes" } });
+    expected["/extra"] = "yes";
+    EXPECT_EQ(activeConfig->getDictionaryOption(id), expected);
+
+    auto setup = context->getDefinition()->findConfigSetup(id);
+    std::map<std::string, std::string> arguments { { "status", "" } };
+    std::string value = "no";
+    EXPECT_TRUE(setup->updateDetail(flag, value, activeConfig, &arguments));
+    expected["/extra"] = "no";
+    value = "relative";
+    EXPECT_FALSE(setup->updateDetail(rows + "[0]/attribute::name", value, activeConfig, &arguments));
+    value = "sometimes";
+    EXPECT_THROW(setup->updateDetail(flag, value, activeConfig, &arguments), std::runtime_error);
+    EXPECT_THROW(setup->makeOption(value, activeConfig), std::runtime_error);
+    EXPECT_EQ(activeConfig->getDictionaryOption(id), expected);
+}
+#endif

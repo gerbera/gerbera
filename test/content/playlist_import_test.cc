@@ -132,7 +132,7 @@ static pugi::xml_node fixtureValue(pugi::xml_document& document, const std::stri
 
 void PlaylistImportTest::SetUp()
 {
-    root = fs::temp_directory_path() / ("grb-playlist-" + generateRandomId());
+    root = fs::canonical(fs::temp_directory_path()) / ("grb-playlist-" + generateRandomId());
     source = root / "src";
     fs::create_directories(source);
     fs::create_directory(root / "web");

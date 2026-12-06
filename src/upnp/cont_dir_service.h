@@ -40,7 +40,7 @@
 #include <vector>
 
 class CdsObject;
-class Context;
+class ContentManager;
 class Database;
 
 /// @brief This class is responsible for the UPnP Content Directory Service operations.
@@ -59,6 +59,8 @@ private:
 
     /// @brief All strings in the XML will be cut at this length.
     int stringLimit {};
+    void setBrowseResponse(ActionRequest& request, const std::vector<std::shared_ptr<CdsObject>>& objects,
+        const std::string& filter, int totalMatches) const;
 
     /// @brief UPnP standard defined action: Browse()
     /// @param request Incoming ActionRequest.
@@ -75,6 +77,17 @@ private:
     /// ui4 RequestedCount, string SortCriteria, string Result, ui4 NumberReturned,
     /// ui4 TotalMatches, ui4 UpdateID)
     void doSearch(ActionRequest& request);
+
+#ifdef HAVE_JS
+    enum class PlaylistAction { Create,
+        Append,
+        Reorder,
+        Update,
+        Destroy };
+    class PlaylistWriteRequest;
+    void doPlaylistWrite(ActionRequest& request, PlaylistAction action) const;
+    std::shared_ptr<ContentManager> content;
+#endif
 
     /// @brief UPnP standard defined action: GetSearchCapabilities()
     /// @param request Incoming ActionRequest.
@@ -132,7 +145,7 @@ private:
 public:
     /// @brief Constructor for the CDS, saves the service type and service id
     /// in internal variables.
-    explicit ContentDirectoryService(const std::shared_ptr<Context>& context,
+    explicit ContentDirectoryService(const std::shared_ptr<ContentManager>& content,
         const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
         UpnpDevice_Handle deviceHandle, int stringLimit, bool offline);
 

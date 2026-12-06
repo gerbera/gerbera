@@ -47,6 +47,7 @@ class ClientManager;
 class Config;
 class ConfigDefinition;
 class Content;
+class ContentManager;
 class ConverterManager;
 class Context;
 class Database;
@@ -107,7 +108,7 @@ public:
     /// @brief get string for active ip
     std::string getIp() const;
     /// @brief get content manager
-    std::shared_ptr<Content> getContent() const { return content; }
+    std::shared_ptr<Content> getContent() const;
     /// @brief get host string for CORS header
     std::vector<std::string> getCorsHosts() const { return corsHosts; }
 
@@ -121,7 +122,7 @@ protected:
     std::shared_ptr<Context> context;
 
     std::shared_ptr<Timer> timer;
-    std::shared_ptr<Content> content;
+    std::shared_ptr<ContentManager> content;
     std::shared_ptr<MetadataService> metadataService;
     std::shared_ptr<Server> self;
 

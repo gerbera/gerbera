@@ -652,6 +652,7 @@
                 <xs:element ref="autoscan" minOccurs="0"/>
                 <xs:element ref="system-directories" minOccurs="0"/>
                 <xs:element ref="visible-directories" minOccurs="0"/>
+                <xs:element ref="writable-playlist-directories" minOccurs="0"/>
                 <xs:element ref="virtual-directories" minOccurs="0"/>
                 <xs:element ref="directories" minOccurs="0"/>
                 <xs:element ref="layout" minOccurs="0"/>
@@ -785,19 +786,24 @@
         <xs:attribute name="extend" type="boolean" default="no"/>
     </xs:complexType>
 
-    <xs:element name="system-directories">
-        <xs:complexType>
-            <xs:sequence>
-                <xs:element ref="add-path" minOccurs="0" maxOccurs="unbounded"/>
-            </xs:sequence>
-            <xs:attribute name="extend" type="boolean" default="no"/>
-        </xs:complexType>
-    </xs:element>
+    <xs:complexType name="path-list">
+        <xs:sequence>
+            <xs:element ref="add-path" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:attribute name="extend" type="boolean" default="no"/>
+    </xs:complexType>
 
-    <xs:element name="visible-directories">
+    <xs:element name="system-directories" type="path-list"/>
+    <xs:element name="visible-directories" type="path-list"/>
+    <xs:element name="writable-playlist-directories">
         <xs:complexType>
             <xs:sequence>
-                <xs:element ref="add-path" minOccurs="0" maxOccurs="unbounded"/>
+                <xs:element name="add-path" minOccurs="0" maxOccurs="unbounded">
+                    <xs:complexType>
+                        <xs:attribute name="name" type="xs:string" use="required"/>
+                        <xs:attribute name="recursive" type="boolean" default="no"/>
+                    </xs:complexType>
+                </xs:element>
             </xs:sequence>
             <xs:attribute name="extend" type="boolean" default="no"/>
         </xs:complexType>

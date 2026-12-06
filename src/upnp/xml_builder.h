@@ -57,6 +57,9 @@ class Database;
 enum class ContentHandler;
 enum class ConfigVal;
 class Quirks;
+#ifdef HAVE_JS
+class WritablePlaylistCatalog;
+#endif
 
 class UpnpXMLBuilder {
 public:
@@ -88,6 +91,10 @@ public:
         std::size_t stringLimit,
         pugi::xml_node& parent,
         const std::shared_ptr<Quirks>& quirks = nullptr) const;
+
+    /// @brief Render a complete DIDL-Lite result with the client's namespaces and string limit.
+    std::string renderDidl(const std::vector<std::shared_ptr<CdsObject>>& objects,
+        const std::vector<std::string>& filter, int stringLimit, const std::shared_ptr<Quirks>& quirks, bool pvSubtitles = false) const;
 
     /// @brief Renders XML for the event property set.
     /// @return pugi::xml_document representing the newly created XML.
@@ -161,6 +168,9 @@ protected:
     std::shared_ptr<Config> config;
     std::shared_ptr<Database> database;
     std::shared_ptr<ConfigDefinition> definition;
+#ifdef HAVE_JS
+    std::shared_ptr<WritablePlaylistCatalog> writablePlaylists;
+#endif
 
     std::vector<ContentHandler> orderedHandler;
 
