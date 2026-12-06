@@ -59,6 +59,9 @@
 #include "web/session_manager.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <exception>
+#include <utility>
 
 #ifdef HAVE_ZIP
 #include <condition_variable>
@@ -69,6 +72,50 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
+
+namespace {
+
+/// Count a direct media request only after it has read more than a small
+/// metadata probe. A seek to a distant tag does not itself transfer any bytes.
+class PlaybackFileIOHandler final : public FileIOHandler {
+public:
+    PlaybackFileIOHandler(std::shared_ptr<Content> content, std::shared_ptr<CdsObject> object,
+        std::string group, off_t offset, std::uintmax_t size)
+        : FileIOHandler(object->getLocation(), offset)
+        , content(std::move(content))
+        , object(std::move(object))
+        , group(std::move(group))
+        , remaining(std::min(size, PlaybackThreshold))
+    {
+    }
+
+    grb_read_t read(std::byte* buf, std::size_t length) override
+    {
+        const auto count = FileIOHandler::read(buf, length);
+        if (count <= 0 || !remaining)
+            return count;
+
+        remaining -= std::min<std::uintmax_t>(remaining, count);
+        if (!remaining) {
+            try {
+                content->triggerPlayHook(group, object);
+            } catch (const std::exception& ex) {
+                log_error("Failed to record playback for {}: {}", object->getID(), EX(ex));
+            }
+        }
+        return count;
+    }
+
+private:
+    // Bound the delay for normal streams, but count complete short clips too.
+    static constexpr std::uintmax_t PlaybackThreshold = 64 * 1024;
+    std::shared_ptr<Content> content;
+    std::shared_ptr<CdsObject> object;
+    std::string group;
+    std::uintmax_t remaining;
+};
+
+} // namespace
 
 FileRequestHandler::FileRequestHandler(
     const std::shared_ptr<Content>& content,
@@ -540,7 +587,6 @@ std::unique_ptr<IOHandler> FileRequestHandler::open(
     if (!zipRequest.empty()) {
         return openZip(obj);
     }
-    content->triggerPlayHook(group, obj);
     off_t offset = 0;
     if (res) {
         offset = stoulString(res->getAttribute(ResourceAttribute::OFFSET));
@@ -548,7 +594,14 @@ std::unique_ptr<IOHandler> FileRequestHandler::open(
         offset = offset * sampleRate / OFFSET_FACTOR + offset % OFFSET_FACTOR;
     }
 
-    // Boring old file
+    if (obj->isSubClass(UPNP_CLASS_AUDIO_ITEM) || obj->isSubClass(UPNP_CLASS_VIDEO_ITEM)) {
+        auto size = res ? stoumaxString(res->getAttribute(ResourceAttribute::SIZE)) : 0;
+        if (!size)
+            size = getFileSize(fs::directory_entry(path));
+        return std::make_unique<PlaybackFileIOHandler>(content, obj, std::move(group), offset, size);
+    }
+
+    content->triggerPlayHook(group, obj);
     return std::make_unique<FileIOHandler>(path, offset);
 }
 
