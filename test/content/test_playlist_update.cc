@@ -155,22 +155,40 @@ protected:
             fs::remove(resourceFile, error);
         }
     }
-    std::shared_ptr<CdsItem> addAudioFile(const std::string& payload)
+
+    std::shared_ptr<CdsItem> addAudioFile(const std::string& payload, const std::string& mime = "audio/x-wav")
     {
-        resourceFile = fs::temp_directory_path() / ("grb-playlist-http-" + generateRandomId() + ".wav");
+        resourceFile = fs::temp_directory_path() / ("grb-playlist-http-" + generateRandomId() + (mime == "audio/x-wav" ? ".wav" : ".flac"));
         GrbFile(resourceFile).writeBinaryFile(reinterpret_cast<const std::byte*>(payload.data()), payload.size());
         auto physical = std::make_shared<CdsItem>(CdsEntryType::File);
         physical->setID(42);
         physical->setClass(UPNP_CLASS_AUDIO_ITEM);
         physical->setTitle("Physical track");
         physical->setLocation(resourceFile, CdsEntryType::File);
-        physical->setMimeType("audio/x-wav");
+        physical->setMimeType(mime);
         auto resource = std::make_shared<CdsResource>(ContentHandler::DEFAULT, ResourcePurpose::Content);
-        resource->addAttribute(ResourceAttribute::PROTOCOLINFO, "http-get:*:audio/x-wav:*");
+        resource->addAttribute(ResourceAttribute::PROTOCOLINFO, "http-get:*:" + mime + ":*");
         resource->addAttribute(ResourceAttribute::SIZE, std::to_string(payload.size()));
         physical->addResource(resource);
         database->objects[42] = physical;
         return physical;
+    }
+
+    static std::string flacStreamInfo(bool last = false)
+    {
+        std::string data("fLaC\x00\x00\x00\x22", 8);
+        if (last)
+            data[4] = '\x80';
+        data.append(34, '\0');
+        return data;
+    }
+
+    std::unique_ptr<IOHandler> openAudio()
+    {
+        FileRequestHandler handler(content, nullptr, nullptr, nullptr);
+        auto stream = handler.open("/media/object_id/42/res_id/0/group/diagnostic", nullptr, UPNP_READ);
+        stream->open(UPNP_READ);
+        return stream;
     }
 
     fs::path resourceFile;
@@ -370,11 +388,8 @@ TEST_F(PlaylistUpdateTest, WritableCloseKeepsMediaAndPlaylistIdentityButDeletion
 TEST_F(PlaylistUpdateTest, MediaReadsIgnoreProbesAndCountPlaybackOncePerRequest)
 {
     addAudioFile(std::string(128 * 1024, 'P'));
-    FileRequestHandler handler(content, nullptr, nullptr, nullptr);
-    constexpr auto url = "/media/object_id/42/res_id/0/group/diagnostic";
     std::array<std::byte, 4096> bytes {};
-    auto probe = handler.open(url, nullptr, UPNP_READ);
-    probe->open(UPNP_READ);
+    auto probe = openAudio();
     EXPECT_TRUE(content->played.empty());
     EXPECT_EQ(probe->read(bytes.data(), bytes.size()), 4096);
     probe->seek(-4096, SEEK_END);
@@ -383,8 +398,7 @@ TEST_F(PlaylistUpdateTest, MediaReadsIgnoreProbesAndCountPlaybackOncePerRequest)
     probe->close();
     EXPECT_TRUE(content->played.empty());
 
-    auto stream = handler.open(url, nullptr, UPNP_READ);
-    stream->open(UPNP_READ);
+    auto stream = openAudio();
     for (int i = 0; i < 15; ++i)
         ASSERT_EQ(stream->read(bytes.data(), bytes.size()), 4096);
     EXPECT_TRUE(content->played.empty());
@@ -395,6 +409,61 @@ TEST_F(PlaylistUpdateTest, MediaReadsIgnoreProbesAndCountPlaybackOncePerRequest)
     EXPECT_EQ(stream->read(bytes.data(), bytes.size()), 4096);
     stream->close();
     EXPECT_EQ(content->played, (std::vector<int> { 42 }));
+}
+
+TEST_F(PlaylistUpdateTest, FlacPlaybackExcludesPicturesAndPaddingEvenAcrossSeeks)
+{
+    auto data = flacStreamInfo();
+    data.append("\x06\x02\x00\x00", 4); // 128 KiB PICTURE
+    data.append("\xff\xf8", 2); // A sync-like sequence inside the picture.
+    data.append(128 * 1024 - 2, 'P');
+    data.append("\x81\x00\x00\x10", 4); // last block, PADDING
+    data.append(16, '\0');
+    const auto start = data.size();
+    data.append("\xff\xf8", 2);
+    data.append(80 * 1024, 'A');
+    addAudioFile(data, "audio/flac");
+
+    auto stream = openAudio();
+    std::vector<std::byte> bytes(start);
+    ASSERT_EQ(stream->read(bytes.data(), bytes.size()), start);
+    EXPECT_EQ(bytes.front(), std::byte { 'f' });
+    EXPECT_TRUE(content->played.empty());
+    stream->seek(-1024, SEEK_CUR);
+    ASSERT_EQ(stream->read(bytes.data(), 2048), 2048);
+    stream->seek(0, SEEK_SET);
+    ASSERT_EQ(stream->read(bytes.data(), 65536), 65536);
+    stream->seek(start + 1024, SEEK_SET);
+    ASSERT_EQ(stream->read(bytes.data(), 65536 - 1025), 65536 - 1025);
+    EXPECT_TRUE(content->played.empty());
+    ASSERT_EQ(stream->read(bytes.data(), 1), 1);
+    EXPECT_EQ(content->played, (std::vector<int> { 42 }));
+}
+
+TEST_F(PlaylistUpdateTest, FlacPlaybackCountsShortAudioAfterMetadata)
+{
+    auto data = flacStreamInfo(true);
+    data.append("\xff\xf9\x00\x00", 4);
+    addAudioFile(data, "audio/x-flac");
+    auto stream = openAudio();
+    stream->seek(-4, SEEK_END);
+    std::array<std::byte, 4> bytes {};
+    ASSERT_EQ(stream->read(bytes.data(), 3), 3);
+    EXPECT_TRUE(content->played.empty());
+    ASSERT_EQ(stream->read(bytes.data(), 1), 1);
+    EXPECT_EQ(content->played, (std::vector<int> { 42 }));
+}
+
+TEST_F(PlaylistUpdateTest, TruncatedFlacPictureDoesNotCountAsPlayback)
+{
+    auto data = flacStreamInfo();
+    data.append("\x86\x02\x00\x00", 4);
+    data.append(65536, 'P');
+    addAudioFile(data, "audio/flac");
+    auto stream = openAudio();
+    std::vector<std::byte> bytes(data.size());
+    ASSERT_EQ(stream->read(bytes.data(), bytes.size()), data.size());
+    EXPECT_TRUE(content->played.empty());
 }
 
 TEST_F(PlaylistUpdateTest, SourceHintPreservesLivePlaylistIdentityAndSurvivesPositionRemoval)
