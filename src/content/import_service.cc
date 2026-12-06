@@ -1511,6 +1511,10 @@ std::pair<int, bool> ImportService::addContainerTree(
             if (!hasCaseSensitiveNames) {
                 subTree = toLower(subTree);
             }
+#ifdef HAVE_JS
+            if (item->hasFlag(ObjectFlag::PlaylistReference))
+                subTree = context->getWritablePlaylists()->layoutKey(*item, subTree);
+#endif
             if (!capture && !containerCache.at(subTree)) {
                 auto cont = database->findObjectByPath(subTree, UNUSED_CLIENT_GROUP, DbFileType::Virtual);
                 if (cont && cont->isContainer())

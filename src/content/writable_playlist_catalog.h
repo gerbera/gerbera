@@ -25,6 +25,8 @@
 
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 class CdsObject;
 class Config;
@@ -44,6 +46,8 @@ public:
     bool isRoot(const CdsObject& object, bool folder = false) const;
     bool needsLayoutRefresh(const CdsObject& file) const;
     std::optional<int> reconcileContainer(const CdsObject& file) const;
+    /// @brief Keep each writable file's layout views separate even for identical titles.
+    std::string layoutKey(const CdsObject& container, const std::string& path) const;
     /// @brief Resolve a writable playlist view to its indexed M3U8 file.
     std::shared_ptr<CdsObject> source(const CdsObject& container) const;
     /// @brief Identify the containing playlist of a local media occurrence.
@@ -52,6 +56,10 @@ public:
     std::shared_ptr<CdsObject> findContainer(int fileID) const;
 
 private:
+    static std::string containerKey(int fileID, const std::string& path = {});
+    static bool isM3u8File(const CdsObject& object);
+    static bool isLinkedView(const CdsObject& container);
+    std::vector<std::shared_ptr<CdsObject>> legacyViews(int fileID) const;
     DirectoryPermission directoryPermission(const fs::path& directory, const CdsObject* object = nullptr) const;
     bool isImportedDirectory(const CdsObject& object) const;
 

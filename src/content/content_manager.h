@@ -191,6 +191,8 @@ public:
     int appendPlaylistReference(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& source);
     /// @brief Persist the supplied order of occurrences and synchronize all views.
     void updatePlaylist(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<int>& desired, bool allowRemoval);
+    /// @brief Move a playlist, replacing only an explicitly identified destination.
+    int movePlaylist(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& destination, int replaceID);
     /// @brief Remove a writable playlist file and its catalog views.
     void destroyPlaylist(const std::shared_ptr<CdsObject>& parent);
 #endif
@@ -326,7 +328,9 @@ protected:
 #ifdef HAVE_JS
     AutoscanScanMode scriptScanMode;
     std::shared_ptr<CdsObject> importWritablePlaylist(const fs::path& path, std::unordered_set<int>* deferredRemovals = nullptr);
-    /// @brief Resolve a physical playlist container again under the playlist import lock.
+    std::shared_ptr<CdsObject> playlistDirectory(const CdsObject& parent, bool folder = false) const;
+    static std::vector<fs::path> playlistLocations(const std::vector<std::shared_ptr<CdsObject>>& entries);
+    /// @brief Resolve a playlist view again under the playlist import lock.
     std::shared_ptr<CdsObject> writablePlaylist(int containerID) const;
     std::mutex playlistImportMutex;
 #endif

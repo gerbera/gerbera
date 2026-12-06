@@ -1939,9 +1939,12 @@ there with ``CreateObject``. Recursive and wildcard grants also advertise
 ``object.container.storageFolder``. Use that exact class and a single folder
 name to create a physical subdirectory. Existing names are rejected.
 For a playlist, append a reference to an indexed local track
-with ``CreateReference``. Use the playlist
-container under its physical folder as the write destination. Virtual views
-such as All Playlists can group files with the same name from different folders.
+with ``CreateReference``. A playlist in a writable folder can also be edited
+through its linked views under All Playlists and Directories. The write
+permission comes from the original M3U8 file. Virtual categories themselves
+remain read-only. Same-named playlists in separate folders keep distinct
+container IDs. Use the occurrence IDs from the view you are editing.
+Rescan existing playlists after upgrading to refresh their virtual views.
 Gerbera stores the tracks in playback order, including repeated entries.
 
 To reorder a playlist, browse all direct children of its writable container with
@@ -1977,6 +1980,16 @@ tags. In both cases the original M3U8 is preserved.
 Reordering updates the existing file in place, keeping its ownership and access
 permissions. Gerbera flushes the file before returning success. A power loss
 during the write can interrupt it.
+
+To move a playlist, use ``X_gerbera.io_MovePlaylist`` when advertised. Send
+``ObjectID`` (any writable view), ``DestinationID`` (a writable physical
+directory) and an empty ``ReplaceID``. If the same name already exists, ask
+the user before supplying the physical destination playlist container's ID
+as ``ReplaceID``. A missing or stale confirmation fails with error 800.
+Gerbera adjusts relative paths and checks the imported entries before
+removing the source. The response returns the new physical container's
+``NewID``. Media files do not move. As with reordering, this operation
+requires indexed local entries and is not crash-atomic across directories.
 
 A control point can delete the playlist by calling ``DestroyObject`` with the
 writable playlist container's ID. This removes its M3U8 file and its catalogue

@@ -45,12 +45,14 @@ public:
 
     /// @brief Write the selected complete entries in order after matching every indexed path.
     void reorder(const std::vector<fs::path>& expected, const std::vector<std::size_t>& order, const OnWrite& onWrite = {}) const;
+    /// @brief Import the rebased playlist before removing the original. Replacement requires an existing destination.
+    void move(const fs::path& destination, const std::vector<fs::path>& expected, bool replace, const OnWrite& onWrite = {}) const;
     /// @brief Remove the checked M3U8 after its catalog entries have been removed.
     void remove(const OnWrite& beforeUnlink = {}) const;
 
 private:
     fs::path playlist;
-    std::string reorderedEntries(const std::string& data, const std::vector<fs::path>& expected, const std::vector<std::size_t>& order) const;
+    std::string editedEntries(const std::string& data, const std::vector<fs::path>& expected, const std::vector<std::size_t>& order, const fs::path& destination = {}) const;
     void write(std::string data, bool create, const OnWrite& onWrite) const;
 };
 

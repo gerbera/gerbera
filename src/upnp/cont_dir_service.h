@@ -83,6 +83,7 @@ private:
         Append,
         Reorder,
         Update,
+        Move,
         Destroy };
     class PlaylistWriteRequest;
     void doPlaylistWrite(ActionRequest& request, PlaylistAction action) const;

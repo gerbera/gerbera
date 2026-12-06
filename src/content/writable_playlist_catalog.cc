@@ -29,14 +29,15 @@
 #include "content/writable_playlist.h"
 #include "database/database.h"
 #include "exceptions.h"
+#include "util/tools.h"
 
 #include <system_error>
 #include <utility>
 
 // Virtual layout paths begin with '/'. This key follows the source when it is renamed.
-static std::string containerKey(int fileID)
+std::string WritablePlaylistCatalog::containerKey(int fileID, const std::string& path)
 {
-    return fmt::format("playlist:{}", fileID);
+    return path.empty() ? fmt::format("playlist:{}", fileID) : fmt::format("playlist:{}:{}", fileID, path);
 }
 
 WritablePlaylistCatalog::WritablePlaylistCatalog(std::shared_ptr<Config> config, std::shared_ptr<Database> database)
@@ -119,7 +120,7 @@ bool WritablePlaylistCatalog::isImportedDirectory(const CdsObject& object) const
     return false;
 }
 
-static bool isM3u8File(const CdsObject& object)
+bool WritablePlaylistCatalog::isM3u8File(const CdsObject& object)
 {
     const auto& path = object.getLocation();
     return object.getEntryType() == CdsEntryType::File && static_cast<const CdsItem&>(object).getMimeType() == MIME_TYPE_MPEGURL
@@ -134,15 +135,38 @@ bool WritablePlaylistCatalog::canEditFile(const fs::path& path) const
     return fs::is_regular_file(fs::symlink_status(path, ec)) && fs::hard_link_count(path, ec) == 1;
 }
 
+bool WritablePlaylistCatalog::isLinkedView(const CdsObject& container)
+{
+    return container.hasFlag(ObjectFlag::PlaylistReference) && container.getRefID() > CDS_ID_ROOT
+        && container.isSubClass(UPNP_CLASS_PLAYLIST_CONTAINER);
+}
+
+std::string WritablePlaylistCatalog::layoutKey(const CdsObject& container, const std::string& path) const
+{
+    const auto id = container.getRefID();
+    if (!isLinkedView(container) || !findContainer(id))
+        return path;
+    return containerKey(id, path);
+}
+
 std::shared_ptr<CdsObject> WritablePlaylistCatalog::source(const CdsObject& container) const
 {
-    if (!container.isSubClass(UPNP_CLASS_PLAYLIST_CONTAINER)
-        || !container.hasFlag(ObjectFlag::PlaylistReference) || container.getRefID() <= CDS_ID_ROOT
-        || container.getLocation() != containerKey(container.getRefID()))
+    if (!isLinkedView(container))
         return {};
     try {
         auto file = database->loadObject(container.getRefID());
-        return file->getParentID() == container.getParentID() && isM3u8File(*file) && canEditFile(file->getLocation()) ? file : nullptr;
+        const auto key = containerKey(file->getID());
+        if (container.getLocation() != key) {
+            if (!startswith(container.getLocation().string(), key + ":/"))
+                return {};
+            const auto original = findContainer(file->getID());
+            if (!original || !isLinkedView(*original) || original->getRefID() != file->getID()
+                || original->getParentID() != file->getParentID())
+                return {};
+        } else if (file->getParentID() != container.getParentID()) {
+            return {};
+        }
+        return isM3u8File(*file) && canEditFile(file->getLocation()) ? file : nullptr;
     } catch (const ObjectNotFoundException&) {
         return {};
     }
@@ -168,6 +192,12 @@ std::optional<int> WritablePlaylistCatalog::reconcileContainer(const CdsObject& 
             database->removeObject(existing->getID(), "", false);
         return {};
     }
+    // Retain the original view IDs when upgrading a title-based layout. The
+    // importer reconciles its children against this file on the same pass.
+    for (const auto& view : legacyViews(file.getID())) {
+        view->setLocation(containerKey(file.getID(), view->getLocation().string()), view->getEntryType());
+        database->updateObject(view, nullptr);
+    }
     const auto title = file.getLocation().stem().string();
     if (existing) {
         if (existing->getParentID() != file.getParentID() || existing->getTitle() != title) {
@@ -189,11 +219,23 @@ std::optional<int> WritablePlaylistCatalog::reconcileContainer(const CdsObject& 
     return id;
 }
 
+std::vector<std::shared_ptr<CdsObject>> WritablePlaylistCatalog::legacyViews(int fileID) const
+{
+    std::vector<std::shared_ptr<CdsObject>> views;
+    for (int id : database->getRefObjects(fileID, CdsEntryType::VirtualContainer)) {
+        const auto view = database->loadObject(id);
+        if (view->getLocation().is_absolute() && isLinkedView(*view))
+            views.push_back(view);
+    }
+    return views;
+}
+
 bool WritablePlaylistCatalog::needsLayoutRefresh(const CdsObject& file) const
 {
     if (!isM3u8File(file))
         return false;
-    return canEditFile(file.getLocation()) != bool(findContainer(file.getID()));
+    const bool writable = canEditFile(file.getLocation());
+    return writable != bool(findContainer(file.getID())) || (writable && !legacyViews(file.getID()).empty());
 }
 
 std::shared_ptr<CdsObject> WritablePlaylistCatalog::findContainer(int fileID) const

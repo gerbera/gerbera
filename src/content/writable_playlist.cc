@@ -92,9 +92,11 @@ bool validLine(const std::string& text)
 class OpenPlaylist {
 public:
     OpenPlaylist(const fs::path& playlist, int flags)
-        : parent(playlist.parent_path())
+        : path(playlist)
+        , parent(playlist.parent_path())
         , name(playlist.filename())
         , file(::openat(parent.fd, name.c_str(), flags | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0666))
+        , created(flags & O_EXCL)
     {
         if (::fstat(file.fd, &original) < 0)
             throw std::system_error(errno, std::generic_category(), "Stat writable playlist");
@@ -102,12 +104,19 @@ public:
             throw std::system_error(std::make_error_code(std::errc::permission_denied), "Expected a regular playlist file with a single link");
     }
 
-    bool matches(off_t size) const
+    bool matches(off_t size, int directory) const
     {
         struct stat current { };
-        return ::fstatat(parent.fd, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0
+        return ::fstatat(directory, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0
             && current.st_dev == original.st_dev && current.st_ino == original.st_ino
             && current.st_nlink == 1 && current.st_size == size;
+    }
+
+    bool matches(off_t size) const { return matches(size, parent.fd); }
+
+    bool sameFile(const OpenPlaylist& other) const
+    {
+        return original.st_dev == other.original.st_dev && original.st_ino == other.original.st_ino;
     }
 
     std::string read(std::size_t size) const
@@ -132,6 +141,13 @@ public:
         return matches(static_cast<off_t>(data.size())) && read(data.size()) == data;
     }
 
+    void verify(const std::string& data) const
+    {
+        // The importer reopens the path, so also check that its ancestors still lead to this file.
+        if (!matches(static_cast<off_t>(data.size()), Descriptor(path.parent_path()).fd) || !matches(data))
+            playlistChanged();
+    }
+
     void remove() const
     {
         if (::unlinkat(parent.fd, name.c_str(), 0) < 0)
@@ -141,6 +157,40 @@ public:
     int fd() const { return file.fd; }
     off_t size() const { return original.st_size; }
 
+    void rewrite(const std::string& before, const std::string& revised,
+        const WritablePlaylist::OnWrite& onWrite, const std::function<void()>& commit = {}) const
+    {
+        std::size_t written = 0;
+        auto length = size();
+        try {
+            verify(before);
+            if (before != revised)
+                overwrite(before, revised, written, length);
+            verify(revised);
+            if (onWrite)
+                onWrite(path);
+            verify(revised);
+            if (commit)
+                commit();
+        } catch (...) {
+            // A failed write may have replaced only a prefix, or already truncated the file.
+            if (created || written || length != size()) {
+                auto partial = before.substr(0, length);
+                partial.replace(0, written, revised, 0, written);
+                if (matches(partial)) {
+                    if (created) {
+                        remove();
+                    } else {
+                        std::size_t restored = 0;
+                        overwrite(partial, before, restored, length);
+                    }
+                }
+            }
+            throw;
+        }
+    }
+
+private:
     /// @brief Track completed bytes so a short write can be undone without overwriting an outside edit.
     void overwrite(const std::string& before, const std::string& bytes, std::size_t& completed, off_t& length) const
     {
@@ -165,16 +215,17 @@ public:
             throw std::system_error(errno, std::generic_category(), "Flush playlist entries");
     }
 
-private:
+    fs::path path;
     Descriptor parent;
     fs::path name;
     Descriptor file;
+    bool created;
     struct stat original { };
 };
 
 [[noreturn]] void unsupportedPlaylist()
 {
-    throw std::system_error(std::make_error_code(std::errc::operation_not_supported), "Cannot reorder this M3U8 format");
+    throw std::system_error(std::make_error_code(std::errc::operation_not_supported), "Cannot edit this M3U8 format");
 }
 
 /// @brief A block comprises the entry's directives and original path, separately from its line ending.
@@ -292,7 +343,7 @@ void WritablePlaylist::create(const OnWrite& onWrite) const
     write("#EXTM3U\n", true, onWrite);
 }
 
-void WritablePlaylist::append(const fs::path& localSource, const OnWrite& onWrite) const
+static std::string relativeEntry(const fs::path& localSource, const fs::path& playlist)
 {
     std::error_code ec;
     if (!localSource.is_absolute() || !validLine(localSource.string()) || !isRegularFile(localSource, ec) || fs::canonical(localSource) != localSource || localSource == playlist)
@@ -302,12 +353,16 @@ void WritablePlaylist::append(const fs::path& localSource, const OnWrite& onWrit
         throw std::system_error(std::make_error_code(std::errc::invalid_argument), "Unrepresentable M3U8 media path");
     if (line.front() == '#' || std::isspace(static_cast<unsigned char>(line.front())) || line.compare(0, 3, "\xef\xbb\xbf") == 0)
         line.insert(0, "./");
-    line += '\n';
-    write(std::move(line), false, onWrite);
+    return line;
 }
 
-std::string WritablePlaylist::reorderedEntries(const std::string& data,
-    const std::vector<fs::path>& expected, const std::vector<std::size_t>& order) const
+void WritablePlaylist::append(const fs::path& localSource, const OnWrite& onWrite) const
+{
+    write(relativeEntry(localSource, playlist) + '\n', false, onWrite);
+}
+
+std::string WritablePlaylist::editedEntries(const std::string& data,
+    const std::vector<fs::path>& expected, const std::vector<std::size_t>& order, const fs::path& destination) const
 {
     const auto directory = playlist.parent_path();
     const std::string_view bytes(data);
@@ -315,6 +370,8 @@ std::string WritablePlaylist::reorderedEntries(const std::string& data,
         unsupportedPlaylist();
 
     std::vector<EntryBlock> entries;
+    std::string result;
+    std::size_t copied = 0;
     std::size_t start = bytes.substr(0, 3) == "\xef\xbb\xbf" ? 3 : 0;
     auto headerEnd = start;
     bool header = true;
@@ -341,6 +398,10 @@ std::string WritablePlaylist::reorderedEntries(const std::string& data,
             const auto path = fs::path(line);
             if (path != expected[idx] && (directory / path).lexically_normal() != expected[idx])
                 playlistChanged();
+            if (!destination.empty() && path.is_relative() && directory != destination.parent_path()) {
+                result.append(bytes.substr(copied, pos - copied)).append(relativeEntry(expected[idx], destination));
+                copied = textEnd;
+            }
             entries.push_back({ bytes.substr(start, textEnd - start), bytes.substr(textEnd, next - textEnd) });
             start = next;
         }
@@ -351,7 +412,11 @@ std::string WritablePlaylist::reorderedEntries(const std::string& data,
     if (entries.size() != expected.size())
         playlistChanged();
 
-    std::string result(bytes.substr(0, headerEnd));
+    if (!destination.empty()) {
+        result.append(bytes.substr(copied));
+        return result;
+    }
+    result.append(bytes.substr(0, headerEnd));
     std::vector<bool> used(entries.size());
     for (std::size_t i = 0; i < order.size(); ++i) {
         auto idx = order[i];
@@ -371,32 +436,26 @@ void WritablePlaylist::reorder(const std::vector<fs::path>& expected,
     const std::lock_guard lock(playlistMutex);
     OpenPlaylist target(playlist, O_RDWR);
     const auto original = target.read(target.size());
-    const auto revised = reorderedEntries(original, expected, order);
-    if (!target.matches(original))
-        playlistChanged();
-    std::size_t written = 0;
-    auto length = target.size();
-    try {
-        if (original != revised)
-            target.overwrite(original, revised, written, length);
-        if (!target.matches(revised))
-            playlistChanged();
-        if (onWrite)
-            onWrite(playlist);
-        if (!target.matches(revised))
-            playlistChanged();
-    } catch (...) {
-        // A failed write may have replaced only a prefix, or already truncated the file.
-        if (written || length != target.size()) {
-            auto partial = original.substr(0, length);
-            partial.replace(0, written, revised, 0, written);
-            if (target.matches(partial)) {
-                std::size_t restored = 0;
-                target.overwrite(partial, original, restored, length);
-            }
-        }
-        throw;
-    }
+    target.rewrite(original, editedEntries(original, expected, order), onWrite);
+}
+
+void WritablePlaylist::move(const fs::path& destination, const std::vector<fs::path>& expected,
+    bool replace, const OnWrite& onWrite) const
+{
+    if (!isPlaylistPath(destination.parent_path(), destination) || destination == playlist)
+        throw std::system_error(std::make_error_code(std::errc::invalid_argument), "Invalid playlist destination");
+    const std::lock_guard lock(playlistMutex);
+    OpenPlaylist source(playlist, O_RDWR);
+    const auto original = source.read(source.size());
+    const auto revised = editedEntries(original, expected, {}, destination);
+    source.verify(original);
+    OpenPlaylist target(destination, O_RDWR | (replace ? 0 : O_CREAT | O_EXCL));
+    if (target.sameFile(source))
+        throw std::system_error(std::make_error_code(std::errc::invalid_argument), "Source and destination are the same playlist");
+    target.rewrite(replace ? target.read(target.size()) : std::string {}, revised, onWrite, [&] {
+        source.verify(original);
+        source.remove();
+    });
 }
 
 void WritablePlaylist::remove(const OnWrite& beforeUnlink) const
@@ -406,7 +465,6 @@ void WritablePlaylist::remove(const OnWrite& beforeUnlink) const
     const auto original = target.read(target.size());
     if (beforeUnlink)
         beforeUnlink(playlist);
-    if (!target.matches(original))
-        playlistChanged();
+    target.verify(original);
     target.remove();
 }

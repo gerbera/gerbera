@@ -44,7 +44,7 @@ void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths, const c
     const auto bytes = httpRequest(serverUrl() + "/upnp" UPNP_DESC_CDS_SCPD_URL);
     if (!scpd.load_string(bytes.c_str()))
         throw std::runtime_error("Invalid ContentDirectory service description");
-    for (const auto* name : { "CreateObject", "CreateReference", "DestroyObject", "X_gerbera.io_ReorderPlaylist", "X_gerbera.io_UpdatePlaylist" }) {
+    for (const auto* name : { "CreateObject", "CreateReference", "DestroyObject", "X_gerbera.io_ReorderPlaylist", "X_gerbera.io_UpdatePlaylist", "X_gerbera.io_MovePlaylist" }) {
         const auto actions = scpd.document_element().child("actionList");
         EXPECT_EQ(std::any_of(actions.begin(), actions.end(), [name](auto child) { return child.child_value("name") == std::string(name); }),
             !paths.empty())
@@ -262,6 +262,95 @@ TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
     EXPECT_EQ(readBytes(path), expected);
 }
 
+TEST_F(WritablePlaylistTest, MovesLinkedPlaylistOnlyAfterConfirmingTheCurrentDestination)
+{
+    const auto destination = source / "target";
+    const auto locked = source / "locked";
+    const auto path = source / "mix.m3u8";
+    const auto moved = destination / path.filename();
+    writeWave(source / "a.wav", "Track A");
+    writeWave(destination / "b.wav", "Track B");
+    writeWave(locked / "c.wav", "Track C");
+    writeBytes(path, "#EXTM3U\na.wav\n");
+    startWith({ destination });
+    ASSERT_TRUE(waitFor([&] { return database->findObjectByPath(path, "") && importsIdle(); }, "read-only playlist layout"));
+    const auto file = database->findObjectByPath(path, "");
+    const auto a = database->findObjectByPath(source / "a.wav", "");
+    const auto b = database->findObjectByPath(destination / "b.wav", "");
+    const auto other = database->findObjectByPath(locked, "");
+    ASSERT_TRUE(file && a && b && other);
+    const auto parent = std::to_string(file->getParentID());
+    const auto folder = std::to_string(b->getParentID());
+    const auto track = std::to_string(a->getID());
+    const auto legacy = database->getRefObjects(file->getID(), CdsEntryType::VirtualContainer);
+    ASSERT_FALSE(legacy.empty());
+    const auto alias = std::to_string(legacy.front());
+    EXPECT_STREQ(browse(alias, true).document_element().child("container").attribute("restricted").value(), "1");
+    append(alias, track, 713);
+
+    startWith({ source, destination }, "no");
+    ASSERT_TRUE(waitFor([&] { return importsIdle() && namedPlaylists(parent, "mix").size() == 1; }, "writable playlist after granting access"));
+    const auto canonical = namedPlaylists(parent, "mix").front();
+    EXPECT_STREQ(browse(alias, true).document_element().child("container").attribute("restricted").value(), "0");
+    append(alias, track);
+    const auto existing = create(folder, "mix");
+    append(existing, std::to_string(b->getID()));
+    const std::string original = "#EXTM3U\na.wav\na.wav\n";
+    const std::string previous = "#EXTM3U\nb.wav\n";
+
+    auto move = [&](const std::string& from, const std::string& to, const std::string& replace, int fault = 0) {
+        const auto response = action("X_gerbera.io_MovePlaylist", { { "ObjectID", from }, { "DestinationID", to }, { "ReplaceID", replace } }, fault);
+        return std::string(response.document_element().child_value("NewID"));
+    };
+    move(alias, parent, "", 402);
+    move(alias, std::to_string(other->getID()), "", 711);
+    move(alias, folder, "", 800);
+    move(alias, folder, canonical, 800);
+    EXPECT_EQ(readBytes(path), original);
+    EXPECT_EQ(readBytes(moved), previous);
+    EXPECT_FALSE(fs::exists(locked / path.filename()));
+    auto checkDuplicates = [&](const std::vector<int>& views) {
+        for (int id : views) {
+            SCOPED_TRACE(id);
+            const auto entries = children(id);
+            ASSERT_EQ(entries.size(), 2U);
+            EXPECT_EQ(entries[0]->getRefID(), a->getID());
+            EXPECT_EQ(entries[1]->getRefID(), a->getID());
+            EXPECT_NE(entries[0]->getID(), entries[1]->getID());
+        }
+    };
+    checkDuplicates(legacy);
+
+    const auto result = move(alias, folder, existing);
+    EXPECT_FALSE(fs::exists(path));
+    EXPECT_TRUE(namedPlaylists(parent, "mix").empty());
+    EXPECT_EQ(namedPlaylists(folder, "mix"), std::vector<std::string> { result });
+    EXPECT_EQ(readBytes(moved), "#EXTM3U\n../a.wav\n../a.wav\n");
+    const auto imported = database->findObjectByPath(moved, "");
+    ASSERT_TRUE(imported);
+    const auto views = database->getRefObjects(imported->getID(), CdsEntryType::VirtualContainer);
+    ASSERT_GT(views.size(), 1U);
+    checkDuplicates(views);
+    const auto restored = move(result, parent, "");
+    EXPECT_EQ(namedPlaylists(parent, "mix"), std::vector<std::string> { restored });
+    EXPECT_TRUE(namedPlaylists(folder, "mix").empty());
+    EXPECT_FALSE(fs::exists(moved));
+    EXPECT_EQ(readBytes(path), original);
+
+    startWith({ destination });
+    ASSERT_TRUE(waitFor([&] { return importsIdle() && namedPlaylists(parent, "mix").empty(); }, "revoked playlist write access"));
+    const auto readOnly = database->findObjectByPath(path, "");
+    ASSERT_TRUE(readOnly);
+    const auto remaining = database->getRefObjects(readOnly->getID(), CdsEntryType::VirtualContainer);
+    ASSERT_FALSE(remaining.empty());
+    for (int id : remaining) {
+        const auto view = std::to_string(id);
+        EXPECT_STREQ(browse(view, true).document_element().child("container").attribute("restricted").value(), "1");
+        move(view, folder, "", 711);
+    }
+    EXPECT_EQ(readBytes(path), original);
+}
+
 TEST_F(WritablePlaylistTest, ReordersAndDestroysOnlyWritablePlaylistOccurrences)
 {
     const auto a = source / "a.wav";
@@ -369,7 +458,8 @@ addPlaylistItem = function(title, location, entry, chain, position) {
     action("DestroyObject", { { "ObjectID", aID } }, 711);
     const auto reorderedView = occurrences(virtualPlaylist);
     ASSERT_EQ(reorderedView.size(), entries.size());
-    action("DestroyObject", { { "ObjectID", reorderedView.front().first } }, 711);
+    EXPECT_STREQ(browse(virtualPlaylist, true).document_element().child("container").attribute("restricted").value(), "0");
+    EXPECT_STREQ(browse(reorderedView.front().first, true).document_element().child("item").attribute("restricted").value(), "0");
     const auto item = browse(order[0], true);
     EXPECT_STREQ(item.document_element().child("item").attribute("restricted").value(), "0");
     edit(reorder, desired, order);
@@ -377,7 +467,9 @@ addPlaylistItem = function(title, location, entry, chain, position) {
     EXPECT_EQ(readBytes(path), header + third + second);
     EXPECT_EQ(occurrences(playlist), (std::vector { entries[2], entries[1] }));
     action("DestroyObject", { { "ObjectID", order[0] } }, 701);
-    action("DestroyObject", { { "ObjectID", order[2] } });
+    const auto remaining = occurrences(virtualPlaylist);
+    ASSERT_EQ(remaining.size(), 2U);
+    action("DestroyObject", { { "ObjectID", remaining.front().first } });
     EXPECT_EQ(readBytes(path), header + second);
     EXPECT_EQ(occurrences(playlist), (std::vector { entries[1] }));
     edit(update, { order[1] }, {});

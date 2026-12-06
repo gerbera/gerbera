@@ -198,3 +198,78 @@ TEST_F(PlaylistImportTest, FailedReorderDoesNotUndoAnIndependentSameLengthEdit)
         std::runtime_error);
     EXPECT_EQ(readBytes(playlist), "six\none\n");
 }
+
+TEST_F(PlaylistImportTest, MoveRebasesOnlyRelativeEntriesAndImportsBeforeRemovingSource)
+{
+    const auto playlist = source / "list.m3u8";
+    const WritablePlaylist file(source, playlist);
+    const auto destination = root / "moved.m3u8";
+    const auto track = root / "#日本語.flac";
+    writeBytes(track, "media");
+    const std::string header = "\xef\xbb\xbf#EXTM3U\r\n#EXTINF:1,First\r\n";
+    const std::string middle = "\n" + track.string() + "\r\n#EXTINF:2,Last\n";
+    const auto original = header + "../#日本語.flac" + middle + "../#日本語.flac";
+    const auto revised = header + "./#日本語.flac" + middle + "./#日本語.flac";
+    writeBytes(playlist, original);
+    const std::vector<fs::path> expected { track, track, track };
+    EXPECT_THROW(file.move(destination, { track }, false), std::system_error);
+    EXPECT_THROW(file.move(destination, expected, true), std::system_error);
+    EXPECT_FALSE(fs::exists(destination));
+    file.move(destination, expected, false, [&](const fs::path& imported) {
+        EXPECT_EQ(imported, destination);
+        EXPECT_EQ(readBytes(imported), revised);
+        EXPECT_EQ(readBytes(playlist), original);
+    });
+    EXPECT_FALSE(fs::exists(playlist));
+    EXPECT_EQ(readBytes(destination), revised);
+    EXPECT_EQ(readBytes(track), "media");
+}
+
+TEST_F(PlaylistImportTest, MoveRequiresExplicitReplacementAndRollsBackBothDestinationKinds)
+{
+    const auto playlist = source / "list.m3u8";
+    const WritablePlaylist file(source, playlist);
+    const auto destination = source / "renamed.m3u8";
+    const std::string original = "#EXTM3U\n";
+    const std::string previous = "#EXTM3U\r\n# existing destination\r\n";
+    writeBytes(playlist, original);
+    const auto reject = [&](const fs::path& path) {
+        EXPECT_EQ(readBytes(path), original);
+        throw std::runtime_error("catalog unavailable");
+    };
+    EXPECT_THROW(file.move(destination, {}, false, reject), std::runtime_error);
+    EXPECT_FALSE(fs::exists(destination));
+    writeBytes(destination, previous);
+    EXPECT_THROW(file.move(destination, {}, false), std::system_error);
+    EXPECT_EQ(readBytes(destination), previous);
+    EXPECT_THROW(file.move(destination, {}, true, reject), std::runtime_error);
+    EXPECT_EQ(readBytes(destination), previous);
+    EXPECT_EQ(readBytes(playlist), original);
+    EXPECT_THROW(file.move(playlist, {}, true), std::system_error);
+    file.move(destination, {}, true);
+    EXPECT_FALSE(fs::exists(playlist));
+    EXPECT_EQ(readBytes(destination), original);
+}
+
+TEST_F(PlaylistImportTest, MoveRejectsLinksAndPreservesConcurrentEdits)
+{
+    const auto playlist = source / "list.m3u8";
+    const WritablePlaylist file(source, playlist);
+    const auto destination = root / "target.m3u8";
+    const auto protectedFile = root / "protected.m3u8";
+    writeBytes(playlist, "#one\n");
+    writeBytes(protectedFile, "#two\n");
+    fs::create_symlink(protectedFile, destination);
+    EXPECT_THROW(file.move(destination, {}, true), std::system_error);
+    fs::remove(destination);
+    fs::create_hard_link(protectedFile, destination);
+    EXPECT_THROW(file.move(destination, {}, true), std::system_error);
+    EXPECT_EQ(readBytes(protectedFile), "#two\n");
+    fs::remove(destination);
+    EXPECT_THROW(file.move(destination, {}, false, [&](const fs::path& path) { writeBytes(path, "#new\n"); }), std::system_error);
+    EXPECT_EQ(readBytes(destination), "#new\n");
+    EXPECT_EQ(readBytes(playlist), "#one\n");
+    EXPECT_THROW(file.move(destination, {}, true, [&](const fs::path&) { writeBytes(playlist, "#alt\n"); }), std::system_error);
+    EXPECT_EQ(readBytes(destination), "#new\n");
+    EXPECT_EQ(readBytes(playlist), "#alt\n");
+}
