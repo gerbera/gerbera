@@ -41,7 +41,9 @@ public:
     in_port_t getPort() const;
     int getAdressFamily() const;
     struct sockaddr_storage readAddr() { return sockAddr; };
-    std::string getHostName();
+    /// @brief Get hostname associated with socket address and store in object
+    std::string getHostName(bool getRealname = false);
+    /// @brief Set hostname
     void setHostName(const std::string& hn) { hostName = hn; };
     bool equals(const std::string& match) const;
     bool equals(const std::shared_ptr<GrbNet>& other) const;

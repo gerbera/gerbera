@@ -172,27 +172,31 @@ bool GrbNet::equals(const std::shared_ptr<GrbNet>& other) const
     return sockAddrCmpAddr(SOCK_ADDR_PTR(&other->sockAddr), SOCK_ADDR_PTR(&sockAddr)) == 0;
 }
 
-std::string GrbNet::getHostName()
+std::string GrbNet::getHostName(bool getRealname)
 {
-    if (!hostName.empty())
+    if (!hostName.empty() && !(getRealname && hostName != getNameInfo()))
         return hostName;
 
     auto addr = SOCK_ADDR_PTR(&sockAddr);
     char hoststr[NI_MAXHOST] = "";
     char portstr[NI_MAXSERV] = "";
     int len = addr->sa_family == AF_INET6 ? sizeof(struct sockaddr_in6) : sizeof(struct sockaddr_in);
-    int ret = getnameinfo(addr, len, hoststr, sizeof(hoststr), portstr, sizeof(portstr), NI_NOFQDN);
-    if (ret != 0) {
-        log_warning("Could not determine getnameinfo: {}", std::strerror(errno));
+    int ret = getnameinfo(addr, len, hoststr, sizeof(hoststr), portstr, sizeof(portstr), getRealname ? (NI_NOFQDN | NI_NAMEREQD) : NI_NOFQDN);
+    if (ret != 0 && errno != 0) {
+        log_warning("Could not determine nameinfo: {} {}", gai_strerror(ret), std::strerror(errno));
         hoststr[0] = '\0';
+    } else if (ret != 0) {
+        log_debug("Could not determine nameinfo: {}", gai_strerror(ret));
     }
     hostName = hoststr;
     if (hostName.empty()) {
         ret = getnameinfo(addr, len, hoststr, sizeof(hoststr), portstr, sizeof(portstr), NI_NUMERICHOST);
-        if (ret != 0) {
-            log_warning("Could not determine getnameinfo: {}", std::strerror(errno));
+        if (ret != 0 && errno != 0) {
+            log_warning("Could not determine nameinfo: {} {}", gai_strerror(ret), std::strerror(errno));
             hoststr[0] = '\0';
             return hostName;
+        } else if (ret != 0) {
+            log_debug("Could not determine nameinfo: {}", gai_strerror(ret));
         }
         hostName = hoststr;
     }
@@ -208,7 +212,7 @@ std::string GrbNet::getNameInfo(bool withPort) const
     int len = addr->sa_family == AF_INET6 ? sizeof(struct sockaddr_in6) : sizeof(struct sockaddr_in);
     int ret = getnameinfo(addr, len, hoststr, sizeof(hoststr), portstr, sizeof(portstr), NI_NUMERICHOST | NI_NUMERICSERV);
     if (ret != 0) {
-        throw_fmt_system_error("could not determine getnameinfo");
+        throw_fmt_system_error("Could not determine nameinfo: {} {}", gai_strerror(ret), std::strerror(errno));
     }
 
     return withPort ? fmt::format("{}:{}", hoststr, portstr) : hoststr;
@@ -228,7 +232,7 @@ std::string GrbNet::ipToInterface(const std::string& ip)
     char host[NI_MAXHOST] = "";
 
     if (getifaddrs(&ifaddr) == -1) {
-        log_error("Could not getifaddrs: {}", std::strerror(errno));
+        log_error("Could not determine ifaddrs: {}", std::strerror(errno));
     }
 
     for (auto ifa = ifaddr; ifa; ifa = ifa->ifa_next) {
@@ -239,11 +243,10 @@ std::string GrbNet::ipToInterface(const std::string& ip)
         std::string name = ifa->ifa_name;
 
         if (family == AF_INET || family == AF_INET6) {
-            s = getnameinfo(ifa->ifa_addr,
-                (family == AF_INET) ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6),
-                host, NI_MAXHOST, nullptr, 0, NI_NUMERICHOST);
+            int len = (family == AF_INET) ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6);
+            s = getnameinfo(ifa->ifa_addr, len, host, sizeof(host), nullptr, 0, NI_NUMERICHOST);
             if (s != 0) {
-                log_error("getnameinfo() failed: {}", gai_strerror(s));
+                log_error("Could not determine nameinfo: {}", gai_strerror(s), std::strerror(errno));
                 return {};
             }
 

@@ -63,7 +63,7 @@ bool Web::Clients::processPageAction(Json::Value& element, const std::string& ac
     for (auto&& obj : clientArr) {
         Json::Value item;
         item["ip"] = obj.addr->getNameInfo();
-        item["host"] = obj.addr->getHostName();
+        item["host"] = obj.addr->getHostName(true);
         item["time"] = secondsToString(obj.age);
         item["last"] = secondsToString(obj.last);
         item["userAgent"] = obj.userAgent;
