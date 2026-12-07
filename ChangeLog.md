@@ -30,6 +30,7 @@
 - Fix ASX local URI references and UTF-8 metadata
 - Fix CaptionInfo.sec never being sent to Samsung TVs
 - Fix client cache dangling pointer
+- Fix CurlIOHandler buffer overflow on seeks beyond 2 GiB
 - Fix folder handling for mt mode
 - Fix getValidUTF8CutPosition splitting multibyte characters
 - Fix hang when shutting down the SQLite thread
