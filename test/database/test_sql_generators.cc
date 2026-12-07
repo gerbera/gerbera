@@ -24,14 +24,18 @@
 /// \file test_sql_generators.cc
 #include "database/sql_database.h"
 
+#include "database/db_param.h"
+#include "database/sqlite3/sl_result.h"
 #include "sqlite_config_fake.h"
 
 #include <fmt/core.h>
+#include <functional>
 #include <gtest/gtest.h>
 
 class TestDatabase : public SQLDatabase {
 public:
     using SQLDatabase::identifier;
+    using SQLDatabase::init;
 
     TestDatabase(const std::shared_ptr<Config>& config, const std::shared_ptr<Mime>& mime, const std::shared_ptr<ConverterManager>& converterManager)
         : SQLDatabase(config, mime, converterManager)
@@ -54,14 +58,14 @@ public:
 
     std::string quote(const std::string& str) const override
     {
+        if (onQuote)
+            onQuote(str);
         return fmt::format("\"{}\"", str);
     }
 
     void del(std::string_view tableName, const std::string& clause, const std::vector<int>& values) override
     {
-        auto query = clause.empty() ?
-            fmt::format("DELETE FROM {}", identifier(std::string(tableName))) :
-            fmt::format("DELETE FROM {} WHERE {}", identifier(std::string(tableName)), clause);
+        auto query = clause.empty() ? fmt::format("DELETE FROM {}", identifier(std::string(tableName))) : fmt::format("DELETE FROM {} WHERE {}", identifier(std::string(tableName)), clause);
         lastStatement = query;
     }
 
@@ -89,12 +93,13 @@ public:
     std::shared_ptr<SQLResult> select(const std::string& query) override
     {
         lastStatement = query;
-        return {};
+        return std::make_shared<Sqlite3Result>();
     }
 
     void execMultiStatement(const std::vector<std::string>&) override { }
 
     std::string lastStatement;
+    std::function<void(const std::string&)> onQuote;
 };
 
 class DatabaseTest : public ::testing::Test {
@@ -121,6 +126,26 @@ TEST_F(DatabaseTest, BasicFormattingTest)
 {
     EXPECT_EQ(database->quote("123"), "\"123\"");
     EXPECT_EQ(fmt::to_string(database->identifier("id")), "[id]");
+}
+
+TEST_F(DatabaseTest, OverlappingSearchesKeepMetadataJoins)
+{
+    database->init();
+    bool nested = false;
+    // Interleave a second search after the first has registered its metadata JOIN.
+    database->onQuote = [&](const std::string& value) {
+        if (value == "outer") {
+            SearchParam inner { "0", R"(upnp:class = "object.item")", "", 0, 0, false, "" };
+            database->search(inner);
+            nested = true;
+            EXPECT_EQ(database->lastStatement.find("meta_query"), std::string::npos);
+        }
+    };
+    SearchParam outer { "0", R"(upnp:artist = "outer")", "", 0, 0, false, "" };
+    database->search(outer);
+    ASSERT_TRUE(nested);
+    EXPECT_NE(database->lastStatement.find("LEFT JOIN [mt_metadata] [meta_query0] ON [c].[id] = [meta_query0].[item_id]"), std::string::npos);
+    EXPECT_NE(database->lastStatement.find("[meta_query0].[property_name]='upnp:artist'"), std::string::npos);
 }
 
 TEST_F(DatabaseTest, UpdateTest)
