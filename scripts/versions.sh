@@ -81,7 +81,7 @@ else
     GOOGLETEST="1.18.0"
     LASTFM="0.4.0"
     MATROSKA="1.7.2"
-    NPUPNP="6.3.1"
+    NPUPNP="6.3.2"
     PUGIXML="1.16"
     PUPNP="22.3.0"
     SPDLOG="1.17.0"
@@ -95,6 +95,6 @@ else
     LIBZIPPP="v7.1-1.10.1"
     CXXOPTS="3.3.1"
     CXXOPTS_COMMIT="f81e75772c5819be02326665728536c0d96fcd70"
-    UTF8CPP="5.0.0"
+    UTF8CPP="5.0.1"
 
 fi

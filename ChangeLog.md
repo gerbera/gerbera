@@ -51,6 +51,7 @@
 - Improve logging for mime and extensions
 - Increase timeouts for tests
 - Indexer: Subtitle Extraction Optimization
+- Isolate metadata joins between concurrent UPnP searches
 - Keep sortKey for new containers
 - Let DLNA profile mappings test the color transfer (HDR)
 - Limit autoscan inotify watches to directories
@@ -76,6 +77,7 @@
 - Stabilize web UI tests and isolate mock response state
 - Test numeric client addresses without reverse DNS assumptions
 - transcode: fix build with ffmpeg 7.0
+- Update Network Wrapper
 - Update metadata\_service to use content-type
 - Update Sphinx to 9.2.0
 - Update to cxxopts-gf81e75
