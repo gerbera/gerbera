@@ -50,12 +50,12 @@ template <class Item>
 class AddUpdateTable;
 class CdsContainer;
 class CdsResource;
-class SQLEmitter;
 class SQLResult;
 class SQLRow;
 template <class Col>
 class EnumColumnMapper;
 enum class BrowseColumn;
+enum class MetadataColumn;
 enum class ResourceDataType;
 enum class ObjectSource;
 enum class Operation;
@@ -317,7 +317,7 @@ private:
     static bool remapBool(const std::string& field) { return field == "1"; }
     static bool remapBool(int field) { return field == 1; }
 
-    std::shared_ptr<SQLEmitter> sqlEmitter;
+    std::shared_ptr<EnumColumnMapper<MetadataColumn>> createMetadataMapper() const;
 
     using AutoLock = std::scoped_lock<std::mutex>;
     friend class SQLMigration;

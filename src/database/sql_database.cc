@@ -379,6 +379,11 @@ SQLDatabase::SQLDatabase(
     }
 }
 
+std::shared_ptr<EnumColumnMapper<MetadataColumn>> SQLDatabase::createMetadataMapper() const
+{
+    return std::make_shared<EnumColumnMapper<MetadataColumn>>(table_quote_begin, table_quote_end, MTA_ALIAS, METADATA_TABLE, metaTagMap, metaColMap);
+}
+
 void SQLDatabase::init()
 {
     if (table_quote_begin == '\0' || table_quote_end == '\0')
@@ -445,7 +450,7 @@ void SQLDatabase::init()
             searchTagMap.emplace_back(MetaEnumMapper::getMetaFieldName(MetadataFields::M_TITLE), SearchColumn::DcTitle);
     }
     searchColumnMapper = std::make_shared<EnumColumnMapper<SearchColumn>>(table_quote_begin, table_quote_end, SRC_ALIAS, CDS_OBJECT_TABLE, searchTagMap, searchColMap);
-    metaColumnMapper = std::make_shared<EnumColumnMapper<MetadataColumn>>(table_quote_begin, table_quote_end, MTA_ALIAS, METADATA_TABLE, metaTagMap, metaColMap);
+    metaColumnMapper = createMetadataMapper();
     resourceColumnMapper = std::make_shared<EnumColumnMapper<int>>(table_quote_begin, table_quote_end, RES_ALIAS, RESOURCE_TABLE, resourceTagMap, resourceColMap);
     resColumnMapper = std::make_shared<EnumColumnMapper<ResourceColumn>>(table_quote_begin, table_quote_end, RES_ALIAS, RESOURCE_TABLE, resTagMap, resColMap);
     playstatusColumnMapper = std::make_shared<EnumColumnMapper<PlaystatusColumn>>(table_quote_begin, table_quote_end, PLY_ALIAS, PLAYSTATUS_TABLE, playstatusTagMap, playstatusColMap);
@@ -529,10 +534,6 @@ void SQLDatabase::init()
         }
         this->sql_resource_query = fmt::format("SELECT {} ", fmt::join(buf, ", "));
     }
-
-    auto self = shared_from_this();
-    auto metaSearchMapper = std::make_shared<EnumColumnMapper<MetadataColumn>>(table_quote_begin, table_quote_end, MTA_ALIAS, METADATA_TABLE, metaTagMap, metaColMap);
-    sqlEmitter = std::make_shared<DefaultSQLEmitter>(self, searchColumnMapper, metaSearchMapper, resourceColumnMapper, playstatusColumnMapper);
 }
 
 static std::shared_ptr<CdsContainer> setDefaultContainer(
@@ -1323,7 +1324,9 @@ void SQLDatabase::initDynContainers(const std::shared_ptr<CdsObject>& sParent)
 
 std::vector<std::shared_ptr<CdsObject>> SQLDatabase::search(SearchParam& param)
 {
-    auto searchParser = SearchParser(*sqlEmitter, param.getSearchCriteria(), config->getIntOption(ConfigVal::UPNP_SEARCH_NESTING_LIMIT));
+    // Metadata aliases and JOINs are built incrementally and belong to this search.
+    DefaultSQLEmitter sqlEmitter(shared_from_this(), searchColumnMapper, createMetadataMapper(), resourceColumnMapper, playstatusColumnMapper);
+    auto searchParser = SearchParser(sqlEmitter, param.getSearchCriteria(), config->getIntOption(ConfigVal::UPNP_SEARCH_NESTING_LIMIT));
     std::shared_ptr<ASTNode> rootNode = searchParser.parse();
     auto sql = rootNode->emitSQL();
     std::string searchSQL(sql.first);
