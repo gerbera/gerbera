@@ -188,11 +188,12 @@ std::size_t CurlIOHandler::curlCallback(void* ptr, std::size_t size, std::size_t
             if (currentFillSize <= 0)
                 currentFillSize += ego->bufSize;
 
-            auto relSeek = static_cast<int>(ego->seekOffset);
+            off_t relSeek = ego->seekOffset;
             if (ego->seekWhence == SEEK_SET)
                 relSeek -= ego->posRead;
 
-            if (relSeek <= currentFillSize) { // we have everything we need in the buffer already
+            // only forward seeks inside the buffer; anything else starts a new request below
+            if (relSeek >= 0 && relSeek <= currentFillSize) { // we have everything we need in the buffer already
                 ego->startIndex += relSeek;
                 ego->posRead += relSeek;
                 if (ego->startIndex >= ego->bufSize)
