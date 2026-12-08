@@ -164,6 +164,20 @@ TEST_F(DatabaseTest, SearchRestrictsMetadataJoinsBeforeFiltering)
     EXPECT_NE(sql.find("[property_value] IS NULL", where), std::string::npos);
 }
 
+TEST_F(DatabaseTest, SearchOrdersTiesBeforePaging)
+{
+    database->init();
+    SearchParam param { "0", R"(upnp:artist contains "Sven")", "", 7, 50, false, "" };
+    database->search(param);
+    EXPECT_NE(database->lastStatement.find(" COLLATE BINARY ASC, [c].[id] ASC LIMIT 50 OFFSET 7"), std::string::npos);
+
+    SearchParam sorted { "1", R"(upnp:artist contains "Sven")", "-upnp:artist,+upnp:originalTrackNumber,-@id", 1, 5, false, "" };
+    database->search(sorted);
+    const auto& sql = database->lastStatement;
+    EXPECT_NE(sql.find("[meta_prop0].[property_value] COLLATE BINARY DESC"), std::string::npos);
+    EXPECT_NE(sql.find("[c].[part_number] ASC, ([c].[track_number] IS NOT NULL) ASC, [c].[track_number] ASC, [c].[id] DESC LIMIT 5 OFFSET 1"), std::string::npos);
+}
+
 TEST_F(DatabaseTest, UpdateTest)
 {
     database->execOnly("UPDATE [Table] SET [a] = 4, [b] = 101 WHERE [id] = 1234");

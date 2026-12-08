@@ -359,7 +359,7 @@ public:
     /// @param noAlias generate no alias
     virtual std::string mapQuoted(const std::string& tag, bool noAlias = false) const = 0;
     virtual std::string mapQuotedTable(const std::string& tag) const = 0;
-    virtual bool mapQuotedList(std::vector<std::string>& sort, const std::string& tag, const std::string& desc) const = 0;
+    virtual std::vector<std::string> mapQuotedList(const std::string& tag) const = 0;
     /// @brief quote column for statement with lowercase
     virtual std::string mapQuotedLower(const std::string& tag) const = 0;
     virtual std::string mapQuotedTableLower(const std::string& tag) const = 0;
@@ -545,17 +545,12 @@ public:
         return fmt::format("{0}{1}{3} {0}{2}{3}", table_quote_begin, tableName, tableAlias, table_quote_end);
     }
 
-    bool mapQuotedList(std::vector<std::string>& sort, const std::string& tag, const std::string& desc) const override
+    std::vector<std::string> mapQuotedList(const std::string& tag) const override
     {
-        bool result = false;
+        std::vector<std::string> result;
         for (auto&& [key, value] : keyMap) {
-            if (key == tag) {
-                result = true;
-                auto sortCol = colMap.at(value).print(table_quote_begin, table_quote_end, false);
-                auto it = std::find_if(sort.begin(), sort.end(), [=](auto&& col) { return startswith(col, sortCol); });
-                if (it == sort.end())
-                    sort.push_back(fmt::format("{} {}", sortCol, desc));
-            }
+            if (key == tag)
+                result.push_back(colMap.at(value).print(table_quote_begin, table_quote_end, false));
         }
         return result;
     }
@@ -635,7 +630,8 @@ private:
 class SortParser {
 public:
     SortParser(std::shared_ptr<ColumnMapper> colMapper, std::shared_ptr<ColumnMapper> plyMapper, std::shared_ptr<ColumnMapper> metaMapper, std::string sortCriteria);
-    std::string parse(std::string& addColumns, std::string& addJoin);
+    std::string parse(std::string& addColumns, std::string& addJoin,
+        const std::string& defaultColumn = {}, const std::string& textOrder = {});
 
 private:
     std::shared_ptr<ColumnMapper> colMapper;

@@ -233,4 +233,7 @@
     <version number="31" remark="original dictionary key for configuration changes">
         <script>ALTER TABLE `grb_config_value` ADD `original_key` text</script>
     </version>
+    <version number="32" remark="MySQL metadata index for item and property">
+        <script>ALTER TABLE `mt_metadata` ADD KEY `metadata_item_id_property_name` (`item_id`,`property_name`(32))</script>
+    </version>
 </upgrade>
