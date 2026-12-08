@@ -1385,20 +1385,9 @@ std::vector<std::shared_ptr<CdsObject>> SQLDatabase::search(SearchParam& param)
 
     std::string addColumns;
     std::string addJoin;
-    // order by code..
-    auto orderByCode = [&]() {
-        SortParser sortParser(searchColumnMapper, playstatusColumnMapper, metaColumnMapper, param.getSortCriteria());
-        auto orderQb = sortParser.parse(addColumns, addJoin);
-        if (orderQb.empty()) {
-            if (sortKeyEnabled)
-                orderQb = searchColumnMapper->mapQuoted(SearchColumn::SortKey);
-            else
-                orderQb = searchColumnMapper->mapQuoted(SearchColumn::DcTitle);
-        }
-        return orderQb;
-    };
-
-    auto orderBy = fmt::format(" ORDER BY {}", orderByCode());
+    SortParser sortParser(searchColumnMapper, playstatusColumnMapper, metaColumnMapper, param.getSortCriteria());
+    const auto defaultColumn = searchColumnMapper->mapQuoted(sortKeyEnabled ? SearchColumn::SortKey : SearchColumn::DcTitle);
+    auto orderBy = fmt::format(" ORDER BY {}", sortParser.parse(addColumns, addJoin, defaultColumn, searchTextOrder));
 
     auto startingIndex = param.getStartingIndex();
     auto requestedCount = param.getRequestedCount();

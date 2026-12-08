@@ -95,6 +95,7 @@ Sqlite3Database::Sqlite3Database(const std::shared_ptr<Config>& config, const st
         { 28, 1243527281 },
         { 29, 3437298660 },
         { 30, 151698694 },
+        { 31, 839478483 },
         { -1, 459854332 }, // index -1 is used for drop script sqlite3-drop.sql
     };
 }

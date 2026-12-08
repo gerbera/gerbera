@@ -60,7 +60,7 @@ enum class ResourceDataType;
 enum class ObjectSource;
 enum class Operation;
 
-#define DBVERSION 31
+#define DBVERSION 32
 #define STRING_LIMIT "GRBMAX"
 
 #define INTERNAL_SETTINGS_TABLE "mt_internal_setting"
@@ -206,6 +206,7 @@ protected:
 
     char table_quote_begin { '\0' };
     char table_quote_end { '\0' };
+    std::string searchTextOrder { "{} COLLATE BINARY" };
     std::map<int, unsigned int> hashies;
 
     /// @brief Initial db version with gerbera

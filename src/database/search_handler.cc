@@ -31,6 +31,7 @@
 #include "util/grb_time.h"
 #include "util/tools.h"
 
+#include <set>
 #include <stack>
 
 static const std::unordered_map<std::string_view, TokenType> tokenTypes {
@@ -768,26 +769,57 @@ SortParser::SortParser(std::shared_ptr<ColumnMapper> colMapper, std::shared_ptr<
 {
 }
 
-std::string SortParser::parse(std::string& addColumns, std::string& addJoin)
+std::string SortParser::parse(std::string& addColumns, std::string& addJoin,
+    const std::string& defaultColumn, const std::string& textOrder)
 {
-    if (sortCrit.empty() || !colMapper || !metaMapper)
+    if ((sortCrit.empty() && defaultColumn.empty()) || !colMapper || !metaMapper)
         return {};
 
     std::vector<std::string> sort;
     std::vector<std::string> colBuf;
     std::vector<std::string> joinBuf;
+    std::set<std::string> keys;
+    const auto id = colMapper->mapQuoted(UPNP_SEARCH_ID);
+    const auto addKey = [&](const std::string& column, bool desc, bool text, bool project) {
+        if (!keys.insert(column).second)
+            return;
+        const auto* direction = desc ? "DESC" : "ASC";
+        auto expr = column;
+        if (!textOrder.empty() && column != id) {
+            // Search uses DISTINCT. Project its order expressions before paging.
+            if (text) {
+                expr = fmt::format(textOrder, column);
+                project = true;
+            }
+            const auto nullKey = fmt::format("({} IS NOT NULL)", column);
+            colBuf.push_back(nullKey);
+            sort.push_back(fmt::format("{} {}", nullKey, direction));
+        }
+        if (project)
+            colBuf.push_back(expr);
+        sort.push_back(fmt::format("{} {}", expr, direction));
+    };
     size_t cnt = 0;
     for (auto&& seg : splitString(sortCrit, ',')) {
         trimStringInPlace(seg);
+        if (seg.empty())
+            continue;
         bool desc = (seg[0] == '-');
         if (seg[0] == '-' || seg[0] == '+') {
             seg = seg.substr(1);
         } else {
             log_warning("Unknown sort direction '{}' in '{}'", seg, sortCrit);
         }
-        auto isCol = colMapper->mapQuotedList(sort, seg, (desc ? "DESC" : "ASC"));
-        auto isPly = plyMapper->mapQuotedList(sort, seg, (desc ? "DESC" : "ASC"));
-        if (!isCol && !isPly) {
+        auto columns = colMapper->mapQuotedList(seg);
+        if (!columns.empty()) {
+            // ID fields are mapped as strings for UPnP comparisons but stored as integers.
+            const bool text = colMapper->getFieldType(seg) == FieldType::String
+                && seg != UPNP_SEARCH_REFID && seg != UPNP_SEARCH_PARENTID;
+            for (const auto& column : columns)
+                addKey(column, desc, text, false);
+        } else if (plyMapper->hasEntry(seg)) {
+            addKey(plyMapper->mapQuoted(seg), desc, plyMapper->getFieldType(seg) == FieldType::String, true);
+        } else {
             std::string sortSql;
             for (auto&& metaId : MetadataIterator()) {
                 auto&& metaName = MetaEnumMapper::getMetaFieldName(metaId);
@@ -798,7 +830,7 @@ std::string SortParser::parse(std::string& addColumns, std::string& addJoin)
             if (!sortSql.empty()) {
                 log_debug("Sort by meta data '{}'", sortSql);
                 auto metaAlias = fmt::format("meta_prop{}", cnt);
-                colBuf.push_back(fmt::format("{}.{}", metaMapper->quote(metaAlias), metaMapper->mapQuoted(META_VALUE, true)));
+                addKey(fmt::format("{}.{}", metaMapper->quote(metaAlias), metaMapper->mapQuoted(META_VALUE, true)), desc, true, true);
                 joinBuf.push_back(fmt::format("LEFT JOIN {0} {1} ON {2} = {1}.{3} AND {1}.{4} = '{5}'",
                     metaMapper->getTableName(), metaMapper->quote(metaAlias),
                     colMapper->mapQuoted(UPNP_SEARCH_ID),
@@ -806,14 +838,17 @@ std::string SortParser::parse(std::string& addColumns, std::string& addJoin)
                     metaMapper->mapQuoted(META_NAME, true),
                     sortSql));
 
-                sort.push_back(fmt::format("{}.{} {}", metaMapper->quote(metaAlias), metaMapper->mapQuoted(META_VALUE, true), (desc ? "DESC" : "ASC")));
                 cnt++;
             } else {
                 log_warning("Unknown sort key '{}' in '{}'", seg, sortCrit);
             }
-        } else if (isPly) {
-            colBuf.push_back(plyMapper->mapQuoted(seg));
         }
+    }
+    if (!defaultColumn.empty()) {
+        if (sort.empty())
+            addKey(defaultColumn, false, true, false);
+        // A unique last key makes page boundaries independent of the query plan.
+        addKey(id, false, false, false);
     }
     if (!colBuf.empty()) {
         colBuf.emplace(colBuf.begin(), ""); // result starts with ,

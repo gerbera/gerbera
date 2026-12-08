@@ -54,6 +54,7 @@ PostgresDatabase::PostgresDatabase(std::shared_ptr<Config> config,
 {
     table_quote_begin = '"';
     table_quote_end = '"';
+    searchTextOrder = R"({} COLLATE "C")";
     firstDBVersion = 25; // no need to migrate from older version
     // if postgres.sql or postgres-upgrade.xml is changed hashies have to be updated
     hashies = {
@@ -64,6 +65,7 @@ PostgresDatabase::PostgresDatabase(std::shared_ptr<Config> config,
         { 28, 129505793 },
         { 29, 607709952 },
         { 30, 151698694 },
+        { 31, 839478483 },
         { -1, 2796031870 }, // index -1 is used for drop script postgres-drop.sql
     };
 }

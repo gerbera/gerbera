@@ -90,6 +90,7 @@ void DatabaseTestBase::testUpgrade(ConfigVal option)
         EXPECT_EQ(myHash, std::dynamic_pointer_cast<SQLDatabase>(subject)->getHash(version));
         version++;
     }
+    EXPECT_EQ(version, DBVERSION);
 }
 
 class Sqlite3DatabaseTest : public DatabaseTestBase {

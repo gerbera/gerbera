@@ -76,6 +76,7 @@ CREATE TABLE `mt_metadata` (
   `property_value` text NOT NULL,
   PRIMARY KEY `id` (`id`),
   KEY `metadata_item_id` (`item_id`),
+  KEY `metadata_item_id_property_name` (`item_id`,`property_name`(32)),
   CONSTRAINT `mt_metadata_idfk1` FOREIGN KEY (`item_id`) REFERENCES `mt_cds_object` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=GRBENGINE CHARSET=GRBCHARSET;
 CREATE TABLE `grb_config_value` (
