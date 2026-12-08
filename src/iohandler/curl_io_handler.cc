@@ -86,8 +86,11 @@ void CurlIOHandler::close()
     if (isOpen)
         IOHandlerBufferHelper::close();
 
-    if (!external_curl_handle && curl_handle)
+    // the destructor calls close() again
+    if (!external_curl_handle && curl_handle) {
         curl_easy_cleanup(curl_handle);
+        curl_handle = nullptr;
+    }
 }
 
 void CurlIOHandler::threadProc()
