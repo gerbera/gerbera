@@ -94,6 +94,7 @@ CREATE INDEX "mt_internal_setting_key" ON mt_internal_setting(key);
 CREATE UNIQUE INDEX "mt_autoscan_obj_id" ON mt_autoscan(obj_id);
 CREATE INDEX "mt_cds_object_service_id" ON mt_cds_object(service_id);
 CREATE INDEX "mt_metadata_item_id" ON mt_metadata(item_id);
+CREATE INDEX "mt_metadata_shortcut" ON mt_metadata(item_id) WHERE property_name='upnp:shortcut' AND property_value!='';
 CREATE INDEX "mt_cds_object_title" ON mt_cds_object(dc_title);
 CREATE INDEX "mt_cds_object_sort_key" ON mt_cds_object(sort_key);
 COMMIT;

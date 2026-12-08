@@ -248,6 +248,8 @@ protected:
     virtual std::string getUnreferencedQuery(const std::string& table);
 
 private:
+    std::vector<std::shared_ptr<CdsObject>> search(SearchParam& param, bool countMatches);
+
     std::string sql_browse_columns;
     std::string sql_browse_query;
     std::string sql_search_columns;
@@ -265,6 +267,10 @@ private:
     bool sortKeyEnabled;
     /// @brief Default sort statement applied for all types
     std::string sortDefault;
+
+    template <typename Column>
+    static std::shared_ptr<CdsObject> createObjectFromColumns(const SQLRow& row);
+    bool loadObjectResources(CdsObject& obj);
 
     std::shared_ptr<CdsObject> createObjectFromRow(const std::string& group, const std::unique_ptr<SQLRow>& row);
     std::shared_ptr<CdsObject> createObjectFromSearchRow(const std::string& group, const std::unique_ptr<SQLRow>& row);
