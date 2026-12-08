@@ -181,18 +181,17 @@ std::size_t CurlIOHandler::curlCallback(void* ptr, std::size_t size, std::size_t
 
     bool first = true;
 
-    int bufFree;
+    std::size_t bufFree;
     do {
         if (ego->doSeek && !ego->empty && (ego->seekWhence == SEEK_SET || (ego->seekWhence == SEEK_CUR && ego->seekOffset > 0))) {
-            auto currentFillSize = static_cast<int>(ego->endIndex - ego->startIndex);
+            auto currentFillSize = static_cast<curl_off_t>(ego->endIndex - ego->startIndex);
             if (currentFillSize <= 0)
                 currentFillSize += ego->bufSize;
 
-            off_t relSeek = ego->seekOffset;
+            auto relSeek = static_cast<curl_off_t>(ego->seekOffset);
             if (ego->seekWhence == SEEK_SET)
                 relSeek -= ego->posRead;
 
-            // only forward seeks inside the buffer; anything else starts a new request below
             if (relSeek >= 0 && relSeek <= currentFillSize) { // we have everything we need in the buffer already
                 ego->startIndex += relSeek;
                 ego->posRead += relSeek;
@@ -232,12 +231,12 @@ std::size_t CurlIOHandler::curlCallback(void* ptr, std::size_t size, std::size_t
         if (ego->empty) {
             ego->startIndex = ego->endIndex = 0;
             bufFree = ego->bufSize;
+        } else if (ego->startIndex < ego->endIndex) {
+            bufFree = ego->bufSize + ego->startIndex - ego->endIndex;
         } else {
             bufFree = ego->startIndex - ego->endIndex;
-            if (bufFree < 0)
-                bufFree += ego->bufSize;
         }
-    } while (static_cast<std::size_t>(bufFree) < wantWrite);
+    } while (bufFree < wantWrite);
 
     std::size_t maxWrite = (ego->empty ? ego->bufSize : (ego->startIndex < ego->endIndex ? ego->bufSize - ego->endIndex : ego->startIndex - ego->endIndex));
     std::size_t write1 = (wantWrite > maxWrite ? maxWrite : wantWrite);
@@ -264,7 +263,7 @@ std::size_t CurlIOHandler::curlCallback(void* ptr, std::size_t size, std::size_t
         threadRunner->notify();
     }
     if (ego->waitForInitialFillSize) {
-        auto currentFillSize = static_cast<int>(ego->endIndex - ego->startIndex);
+        auto currentFillSize = static_cast<curl_off_t>(ego->endIndex - ego->startIndex);
         if (currentFillSize <= 0)
             currentFillSize += ego->bufSize;
         if (static_cast<std::size_t>(currentFillSize) >= ego->initialFillSize) {
