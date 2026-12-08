@@ -640,12 +640,15 @@ std::tuple<std::string, std::string, FieldType> DefaultSQLEmitter::getPropertySt
     }
     if (metaMapper) {
         metaMapper->setAlias("meta_query");
-        metaMapper->addJoin(fmt::format("LEFT JOIN {} ON {} = {}",
+        // Avoid joining every combination of metadata rows for OR searches.
+        // Keep the predicate in WHERE too, so a missing row cannot match IS NULL.
+        const auto propertyMatch = fmt::format("{}='{}'", metaMapper->mapQuotedTable(META_NAME), property);
+        metaMapper->addJoin(fmt::format("LEFT JOIN {} ON {} = {} AND {}",
             metaMapper->tableQuoted(),
-            colMapper->mapQuoted(UPNP_SEARCH_ID), metaMapper->mapQuotedTable(UPNP_SEARCH_ID)));
+            colMapper->mapQuoted(UPNP_SEARCH_ID), metaMapper->mapQuotedTable(UPNP_SEARCH_ID), propertyMatch));
         return {
-            fmt::format("{0}='{2}' AND {1}", metaMapper->mapQuotedTable(META_NAME), metaMapper->mapQuotedTable(META_VALUE), property),
-            fmt::format("{0}='{2}' AND {1}", metaMapper->mapQuotedTable(META_NAME), metaMapper->mapQuotedTableLower(META_VALUE), property),
+            fmt::format("{} AND {}", propertyMatch, metaMapper->mapQuotedTable(META_VALUE)),
+            fmt::format("{} AND {}", propertyMatch, metaMapper->mapQuotedTableLower(META_VALUE)),
             metaMapper->getFieldType(property)
         };
     }

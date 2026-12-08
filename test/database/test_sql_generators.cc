@@ -148,6 +148,22 @@ TEST_F(DatabaseTest, OverlappingSearchesKeepMetadataJoins)
     EXPECT_NE(database->lastStatement.find("[meta_query0].[property_name]='upnp:artist'"), std::string::npos);
 }
 
+TEST_F(DatabaseTest, SearchRestrictsMetadataJoinsBeforeFiltering)
+{
+    database->init();
+    SearchParam param { "0", R"(upnp:artist contains "artist" or upnp:album exists false)", "", 0, 1, false, "" };
+    database->search(param);
+
+    const auto& sql = database->lastStatement;
+    auto where = sql.find(" WHERE ");
+    ASSERT_NE(where, std::string::npos);
+    // Alias numbering depends on operand evaluation order.
+    EXPECT_LT(sql.find("[property_name]='upnp:artist'"), where);
+    EXPECT_LT(sql.find("[property_name]='upnp:album'"), where);
+    EXPECT_NE(sql.find("[property_name]='upnp:album' AND ", where), std::string::npos);
+    EXPECT_NE(sql.find("[property_value] IS NULL", where), std::string::npos);
+}
+
 TEST_F(DatabaseTest, UpdateTest)
 {
     database->execOnly("UPDATE [Table] SET [a] = 4, [b] = 101 WHERE [id] = 1234");
