@@ -692,6 +692,10 @@ std::string DefaultSQLEmitter::emit(
         return fmt::format("{} {} {}", prpUpper, operatr, stoiString(value));
     }
 
+    // Case folding cannot change whether a string is empty.
+    if (prpType == FieldType::String && value.empty() && (operatr == "=" || operatr == "!="))
+        return fmt::format("({}{}{})", prpUpper, operatr, database->quote(value));
+
     auto cmpOp = (property[0] == '@') ? "@compare" : "compare";
     if (operatr == "!=")
         cmpOp = (property[0] == '@') ? "@neq" : "neq";

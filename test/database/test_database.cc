@@ -29,6 +29,7 @@
 #include "config/result/autoscan.h"
 #include "config/result/box_layout.h"
 #include "database/database.h"
+#include "database/db_param.h"
 #include "database/sql_database.h"
 #include "database/sqlite3/sqlite_database.h"
 #include "exceptions.h"
@@ -49,6 +50,7 @@
 #include "util/url_utils.h"
 #endif
 
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <gtest/gtest.h>
@@ -266,6 +268,23 @@ protected:
     std::shared_ptr<Database> database;
     bool transactions {};
 };
+
+TEST_F(PlaylistDatabaseTest, SearchPreservesStoredTimestamps)
+{
+    auto file = addFile(1);
+    file->addMetaData(MetadataFields::M_TITLE, file->getTitle());
+    file->setMTime(std::chrono::seconds(123456789));
+    database->updateObject(file, nullptr);
+    const auto stored = database->loadObject(file->getID());
+    ASSERT_EQ(stored->getMTime(), file->getMTime());
+
+    SearchParam param { "0", R"(dc:title = "Track 1")", "", 0, 0, false, "" };
+    const auto matches = database->search(param);
+    ASSERT_EQ(matches.size(), 1U);
+    EXPECT_EQ(matches.front()->getID(), stored->getID());
+    EXPECT_EQ(matches.front()->getMTime(), stored->getMTime());
+    EXPECT_EQ(matches.front()->getUTime(), stored->getUTime());
+}
 
 TEST_F(PlaylistDatabaseTest, RepeatedFilesKeepTheirPositionsAndReferences)
 {

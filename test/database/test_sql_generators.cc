@@ -93,12 +93,14 @@ public:
     std::shared_ptr<SQLResult> select(const std::string& query) override
     {
         lastStatement = query;
+        ++selectCount;
         return std::make_shared<Sqlite3Result>();
     }
 
     void execMultiStatement(const std::vector<std::string>&) override { }
 
     std::string lastStatement;
+    int selectCount = 0;
     std::function<void(const std::string&)> onQuote;
 };
 
@@ -162,6 +164,21 @@ TEST_F(DatabaseTest, SearchRestrictsMetadataJoinsBeforeFiltering)
     EXPECT_LT(sql.find("[property_name]='upnp:album'"), where);
     EXPECT_NE(sql.find("[property_name]='upnp:album' AND ", where), std::string::npos);
     EXPECT_NE(sql.find("[property_value] IS NULL", where), std::string::npos);
+}
+
+TEST_F(DatabaseTest, ShortcutsSkipCountAndCaseFolding)
+{
+    database->init();
+    const auto before = database->selectCount;
+    database->getShortcuts();
+    EXPECT_EQ(database->selectCount - before, 1);
+    EXPECT_NE(database->lastStatement.find("[property_name]='upnp:shortcut' AND [meta_query0].[property_value]!=\"\""), std::string::npos);
+
+    SearchParam param { "0", R"(upnp:artist = "" or upnp:album != "Live")", "", 0, 1, false, "" };
+    database->search(param);
+    EXPECT_EQ(database->selectCount - before, 3);
+    EXPECT_NE(database->lastStatement.find("[property_value]=\"\""), std::string::npos);
+    EXPECT_NE(database->lastStatement.find("!=LOWER(\"Live\")"), std::string::npos);
 }
 
 TEST_F(DatabaseTest, SearchOrdersTiesBeforePaging)
