@@ -186,7 +186,10 @@ std::unique_ptr<ASTNode> SearchParser::parse()
     if (currentToken && currentToken->getType() == TokenType::ASTERISK)
         return std::make_unique<ASTAsterisk>(sqlEmitter, currentToken->getValue());
 
-    return parseSearchExpression();
+    auto root = parseSearchExpression();
+    if (!root)
+        throw SearchParseException("Failed to parse search criteria - expression is empty or malformed", LINE_MESSAGE);
+    return root;
 }
 
 std::unique_ptr<ASTNode> SearchParser::parseSearchExpression()
@@ -199,7 +202,7 @@ std::unique_ptr<ASTNode> SearchParser::parseSearchExpression()
         if (currentToken->getType() == TokenType::PROPERTY) {
             auto expressionNode = parseRelationshipExpression();
             if (currentOperator == TokenType::AND) {
-                if (!nodeStack.top())
+                if (nodeStack.empty() || !nodeStack.top())
                     throw SearchParseException("Cannot construct ASTAndOperator without lhs", LINE_MESSAGE);
                 if (!expressionNode)
                     throw SearchParseException("Cannot construct ASTAndOperator without rhs", LINE_MESSAGE);
@@ -208,7 +211,7 @@ std::unique_ptr<ASTNode> SearchParser::parseSearchExpression()
                 nodeStack.push(std::make_unique<ASTAndOperator>(sqlEmitter, std::move(lhs), std::move(expressionNode)));
                 operatorStack.pop();
             } else if (currentOperator == TokenType::OR) {
-                if (!nodeStack.top())
+                if (nodeStack.empty() || !nodeStack.top())
                     throw SearchParseException("Cannot construct ASTOrOperator without lhs", LINE_MESSAGE);
                 if (!expressionNode)
                     throw SearchParseException("Cannot construct ASTOrOperator without rhs", LINE_MESSAGE);
@@ -228,6 +231,10 @@ std::unique_ptr<ASTNode> SearchParser::parseSearchExpression()
             currentOperator = currentToken->getType();
             operatorStack.push(currentOperator);
             getNextToken();
+        } else {
+            // unknown or misplaced token (e.g. a lone quote, ')' or operator):
+            // reject instead of re-evaluating the same token forever
+            throw SearchParseException(fmt::format("Failed to parse search criteria - unexpected token '{}'", currentToken->getValue()), LINE_MESSAGE);
         }
     }
 
@@ -256,7 +263,7 @@ std::unique_ptr<ASTNode> SearchParser::parseParenthesis(unsigned depth)
     if (depth >= maxParenthesisDepth)
         throw SearchParseException(fmt::format("Failed to parse search criteria - more than {} nested parentheses", maxParenthesisDepth), LINE_MESSAGE);
 
-    if (currentToken->getType() != TokenType::LPAREN)
+    if (!currentToken || currentToken->getType() != TokenType::LPAREN)
         throw SearchParseException("Failed to parse search criteria - expecting a ')'", LINE_MESSAGE);
 
     std::unique_ptr<ASTNode> currentNode;
@@ -269,8 +276,12 @@ std::unique_ptr<ASTNode> SearchParser::parseParenthesis(unsigned depth)
         } else if (currentToken->getType() == TokenType::AND || currentToken->getType() == TokenType::OR) {
             auto tokenType = currentToken->getType();
             auto lhsNode = std::move(currentNode);
+            if (!lhsNode)
+                throw SearchParseException("Failed to parse search criteria - missing left operand", LINE_MESSAGE);
 
             getNextToken();
+            if (!currentToken)
+                throw SearchParseException("Failed to parse search criteria - unexpected end of expression", LINE_MESSAGE);
             auto rhsNode = (currentToken->getType() == TokenType::LPAREN)
                 ? parseParenthesis(depth + 1)
                 : parseRelationshipExpression();
@@ -286,6 +297,9 @@ std::unique_ptr<ASTNode> SearchParser::parseParenthesis(unsigned depth)
         } else if (currentToken->getType() == TokenType::LPAREN) {
             currentNode = parseParenthesis(depth + 1);
             getNextToken();
+        } else {
+            // reject unknown or misplaced tokens instead of looping forever
+            throw SearchParseException(fmt::format("Failed to parse search criteria - unexpected token '{}'", currentToken->getValue()), LINE_MESSAGE);
         }
     }
     if (!currentNode)
@@ -319,6 +333,8 @@ std::unique_ptr<ASTNode> SearchParser::parseRelationshipExpression()
     if (currentToken && currentToken->getType() == TokenType::EXISTS) {
         auto operatr = std::make_unique<ASTExistsOperator>(sqlEmitter, currentToken->getValue());
         getNextToken();
+        if (!currentToken)
+            throw SearchParseException("Failed to parse search criteria - expecting a boolean value after exists", LINE_MESSAGE);
         auto booleanValue = std::make_unique<ASTBoolean>(sqlEmitter, currentToken->getValue());
         return std::make_unique<ASTExistsExpression>(sqlEmitter, std::move(property), std::move(operatr), std::move(booleanValue));
     }

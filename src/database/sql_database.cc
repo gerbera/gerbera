@@ -1328,6 +1328,8 @@ std::vector<std::shared_ptr<CdsObject>> SQLDatabase::search(SearchParam& param)
     DefaultSQLEmitter sqlEmitter(shared_from_this(), searchColumnMapper, createMetadataMapper(), resourceColumnMapper, playstatusColumnMapper);
     auto searchParser = SearchParser(sqlEmitter, param.getSearchCriteria(), config->getIntOption(ConfigVal::UPNP_SEARCH_NESTING_LIMIT));
     std::shared_ptr<ASTNode> rootNode = searchParser.parse();
+    if (!rootNode)
+        throw SearchParseException("failed to parse search criteria", LINE_MESSAGE);
     auto sql = rootNode->emitSQL();
     std::string searchSQL(sql.first);
     std::string coreSQL = fmt::format("{} {}", sql_search_query, sql.second);
