@@ -1198,13 +1198,12 @@ void ImportService::finishScan(
     }
 }
 
-void ImportService::assignMediaArtwork(
+std::shared_ptr<CdsResource> ImportService::findMediaArtwork(
     const std::shared_ptr<CdsContainer>& container,
     const std::shared_ptr<CdsObject>& item,
-    bool doUpdate)
+    ContainerArtHandler& handler)
 {
     auto current = container->getResource(ResourcePurpose::Thumbnail);
-    auto handler = std::static_pointer_cast<ContainerArtHandler>(metadataService->getHandler(ContentHandler::CONTAINERART));
     std::shared_ptr<CdsObject> previous;
     if (current) {
         const auto previousId = stoiString(current->getAttribute(ResourceAttribute::FANART_OBJ_ID));
@@ -1242,10 +1241,10 @@ void ImportService::assignMediaArtwork(
                 const bool parentIsAlbum = !albumName.empty()
                     && (parentName == albumName || (!albumArtist.empty() && parentName == fmt::format("{} - {}", albumArtist, albumName)));
                 if (part > 0 && (parentIsAlbum || toLower(folder.filename().string()) == fmt::format("cd {}", part)))
-                    selected = handler->findPatternArtwork(container, item->getLocation(), albumFolder);
+                    selected = handler.findPatternArtwork(container, item->getLocation(), albumFolder);
             }
             if (!selected)
-                selected = handler->findPatternArtwork(container, item->getLocation());
+                selected = handler.findPatternArtwork(container, item->getLocation());
         } else if (source != ArtworkSource::External) {
             auto candidate = primary;
             auto artwork = candidate->getArtwork(source);
@@ -1262,9 +1261,19 @@ void ImportService::assignMediaArtwork(
         if (selected)
             break;
     }
+    return selected;
+}
+
+void ImportService::assignContainerArtwork(
+    const std::shared_ptr<CdsContainer>& container,
+    const std::shared_ptr<CdsObject>& item,
+    bool doUpdate)
+{
+    auto handler = std::static_pointer_cast<ContainerArtHandler>(metadataService->getHandler(ContentHandler::CONTAINERART));
+    auto selected = item ? findMediaArtwork(container, item, *handler) : nullptr;
     if (!selected)
         selected = handler->findThemeArtwork(container);
-
+    const auto current = container->getResource(ResourcePurpose::Thumbnail);
     if (current ? !current->equals(selected) : selected != nullptr) {
         container->clearResources();
         if (selected)
@@ -1299,23 +1308,31 @@ void ImportService::assignFanArt(
         }
     }
 
-    if (hasCoverArtPriority()) {
+    const bool artist = container->isSubClass(UPNP_CLASS_MUSIC_ARTIST);
+    if (!artist && hasCoverArtPriority()) {
         auto item = artworkItem;
         if (!item && container->getEntryType() == CdsEntryType::Directory && artworkMediaType(refObj) != ObjectType::Unknown
             && refObj->getLocation().parent_path() == container->getLocation())
             item = refObj;
         if (artworkMediaType(item) != ObjectType::Unknown && item->getID() > CDS_ID_ROOT) {
-            assignMediaArtwork(container, item, doUpdate);
+            assignContainerArtwork(container, item, doUpdate);
             return;
         }
     }
 
     auto fanart = container->getResource(ResourcePurpose::Thumbnail);
     const auto isFallback = fanart && !fanart->getOption(RESOURCE_OPTION_CONTAINER_ART_FALLBACK).empty();
-    if (containerCache.getFanArt(container->getID()) && !isFallback) {
+    if (containerCache.getFanArt(container->getID()) && (artist || !isFallback)) {
         log_debug("Already {} assigned fanart {}", container->getLocation().string(), container->getID());
         if (doUpdate)
             database->updateObject(container, nullptr);
+        return;
+    }
+
+    // Artist artwork is independent of the tracks encountered during this scan.
+    if (artist) {
+        assignContainerArtwork(container, nullptr, doUpdate);
+        containerCache.setFanArt(container->getID(), container);
         return;
     }
 

@@ -146,8 +146,15 @@ their class. This does not change the hierarchy or remove real filesystem
 levels. The three dynamic categories use their explicit image paths, so the
 Recently Played clock is not a generic audio or folder fallback.
 
-Existing configurations without the new class placeholder keep their previous
-matching behavior. Existing stored artwork references are not automatically
+Music artists use artwork named for the artist, for example
+``object.container.person.musicArtist-Example Artist.png`` with the advanced
+preset. They never inherit a track image, album cover or generic folder icon.
+With ``%upnpclass%.png`` enabled, both bundled themes provide
+``object.container.person.musicArtist.png`` as a fallback. Without a matching
+image Gerbera leaves the placeholder to the client. Reimport the affected
+artists to replace previously inherited covers.
+
+Existing stored artwork references are not automatically
 migrated, and the production catalogue maintenance operations used while
 developing this theme are not shipped as database migration scripts.
 

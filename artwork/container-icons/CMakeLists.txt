@@ -26,11 +26,14 @@
 # its own for a staged installation check.
 
 macro(makeLink root src dest comp)
+    # Resolve the staging directory and any --prefix override at install time.
+    # On a case-insensitive filesystem Artists.png can be artists.png itself.
     install(
-        CODE "MESSAGE(\"adding link in ${CMAKE_INSTALL_PREFIX}/${root} to ${src} from ${dest}\")"
-        COMPONENT "${comp}")
-    install(
-        CODE "EXECUTE_PROCESS(COMMAND cd \"${CMAKE_INSTALL_PREFIX}/${root}\" && ln -snf \"${src}\" \"${dest}\")"
+        CODE "
+            set(icon_link \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${root}/${dest}\")
+            if(NOT EXISTS \"\${icon_link}\" OR IS_SYMLINK \"\${icon_link}\")
+                file(CREATE_LINK \"${src}\" \"\${icon_link}\" SYMBOLIC)
+            endif()"
         COMPONENT "${comp}")
 endmacro()
 
@@ -93,7 +96,8 @@ foreach(_container_icon_theme IN ITEMS "gerbera" "techno")
     endforeach()
     foreach(_container_icon_fallback IN
             ITEMS "directory;object.container" "album-single;object.container.album"
-                  "playlists;object.container.playlistContainer")
+                  "playlists;object.container.playlistContainer"
+                  "artists;object.container.person.musicArtist")
         list(GET _container_icon_fallback 0 _container_icon_source)
         list(GET _container_icon_fallback 1 _container_icon_name)
         makelink(${_container_icon_destination} "${_container_icon_source}.png"

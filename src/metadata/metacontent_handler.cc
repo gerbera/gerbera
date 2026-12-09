@@ -102,6 +102,11 @@ std::vector<fs::path> ContentPathSetup::getContentPath(
     const auto& tweakLocation = useMediaLocation ? mediaLocation : objLocation;
     auto tweak = allTweaks ? allTweaks->getKey(tweakLocation) : nullptr;
     auto files = !tweak || !tweak->hasSetting(setting) ? this->names : expandFileExtensions({ tweak->getSetting(setting) });
+    const bool artist = setting == SETTING_CONTAINERART && obj->isSubClass(UPNP_CLASS_MUSIC_ARTIST);
+    const auto namesArtist = [](const std::string& pattern) {
+        return pattern.find("%filename%") != std::string::npos || pattern.find("%title%") != std::string::npos
+            || pattern.find("%artist%") != std::string::npos;
+    };
     if (setting == SETTING_CONTAINERART) {
         std::vector<std::string> selectedFiles;
         for (const auto& name : files) {
@@ -111,9 +116,11 @@ std::vector<fs::path> ContentPathSetup::getContentPath(
                 auto className = obj->getClass();
                 while (startswith(className, UPNP_CLASS_CONTAINER)) {
                     selectedFiles.push_back(className + ".png");
+                    if (className == UPNP_CLASS_MUSIC_ARTIST)
+                        break;
                     className.erase(className.find_last_of('.'));
                 }
-            } else if (mode == ContentPathMode::Primary) {
+            } else if (mode == ContentPathMode::Primary && (!artist || namesArtist(name))) {
                 selectedFiles.push_back(name);
             }
         }
@@ -187,6 +194,8 @@ std::vector<fs::path> ContentPathSetup::getContentPath(
                         mime = fmt::format("{}/", parts.at(0));
                 }
             }
+            if (artist && !namesArtist(dir) && !namesArtist(ptt) && !namesArtist(ext))
+                continue;
             auto contentPath = useMediaLocation && (dir.empty() || dir == ".")
                 ? folder
                 : fs::path(expandName(dir, obj));
@@ -282,6 +291,9 @@ std::string ContentPathSetup::expandName(const std::string& name, const std::sha
         return copy.replace(0, 1, path);
     }
 
+    // The artist tag can identify the album artist instead of the collaboration.
+    if (obj->isSubClass(UPNP_CLASS_MUSIC_ARTIST))
+        replaceString(copy, "%artist%", obj->getTitle());
     for (auto&& [key, val] : metaTags)
         replaceString(copy, key, obj->getMetaData(val));
     replaceString(copy, "%upnpclass%", obj->getClass());
@@ -418,7 +430,7 @@ std::shared_ptr<CdsResource> ContainerArtHandler::findPatternArtwork(
 std::shared_ptr<CdsResource> ContainerArtHandler::findThemeArtwork(const std::shared_ptr<CdsContainer>& obj)
 {
     const auto location = config->getOption(ConfigVal::IMPORT_RESOURCES_CONTAINERART_LOCATION);
-    if (location.empty())
+    if (location.empty() && !obj->isSubClass(UPNP_CLASS_MUSIC_ARTIST))
         return nullptr;
 
     auto paths = setup->getContentPath(obj, SETTING_CONTAINERART, location);
@@ -426,6 +438,8 @@ std::shared_ptr<CdsResource> ContainerArtHandler::findThemeArtwork(const std::sh
     target->setClass(obj->getClass());
     if (!paths.empty() && !paths.front().empty())
         fillMetadata(target, { paths.front() });
+    if (location.empty())
+        return target->getResource(ResourcePurpose::Thumbnail);
     return fillFallbackMetadata(target);
 }
 
