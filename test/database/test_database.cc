@@ -436,6 +436,22 @@ TEST_P(LayoutTitleUpdateTest, LayoutTitleInsertKeepsMetadataOwners)
     EXPECT_EQ(album->getMetaData(MetadataFields::M_GENRE), "Test genre");
 }
 
+TEST_P(LayoutTitleUpdateTest, RefreshAlbumSearchabilityPreservesOtherFlags)
+{
+    const int id = addLayoutAlbum("Album");
+    auto album = database->loadObject(id);
+    const auto flags = album->getFlags();
+    for (bool searchable : { true, false }) {
+        album->changeFlag(ObjectFlag::Searchable, searchable);
+        album->setRestricted(!album->isRestricted());
+        database->updateLayoutTitles({ album });
+        album = database->loadObject(id);
+        EXPECT_EQ(album->hasFlag(ObjectFlag::Searchable), searchable);
+        EXPECT_EQ(album->getFlags() & ~CdsObject::getFlag(ObjectFlag::Searchable), flags & ~CdsObject::getFlag(ObjectFlag::Searchable));
+        EXPECT_EQ(album->getMetaData(MetadataFields::M_TITLE), "Album");
+    }
+}
+
 TEST_P(LayoutTitleUpdateTest, LayoutTitleUpdateRollsBackWhenLaterTitleUpdateFails)
 {
     auto file = addFile(1);

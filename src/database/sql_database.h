@@ -57,6 +57,7 @@ class EnumColumnMapper;
 enum class BrowseColumn;
 enum class MetadataColumn;
 enum class ResourceDataType;
+enum class ObjectFlag;
 enum class ObjectSource;
 enum class Operation;
 
@@ -304,6 +305,7 @@ private:
     void _removeAutoscanDirectory(int autoscanID);
     int _getAutoscanObjectID(int autoscanID);
     void _autoscanChangePersistentFlag(int objectID, bool persistent);
+    std::string flagExpression(ObjectFlag flag, bool enabled) const;
     static std::shared_ptr<AutoscanDirectory> _fillAutoscanDirectory(const std::unique_ptr<SQLRow>& row);
     std::vector<int> _checkOverlappingAutoscans(const std::shared_ptr<AutoscanDirectory>& adir);
 

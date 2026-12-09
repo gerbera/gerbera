@@ -50,6 +50,7 @@
 #include "sql_result.h"
 #include "sql_table.h"
 #include "upnp/clients.h"
+#include "upnp/upnp_common.h"
 #include "util/grb_net.h"
 #include "util/mime.h"
 #include "util/string_converter.h"
@@ -989,6 +990,8 @@ void SQLDatabase::updateLayoutTitles(const std::vector<std::shared_ptr<CdsObject
             const auto location = obj->getLocation().string();
             setCol(fields, BrowseColumn::Location, location, browseColMap);
             fields.emplace(BrowseColumn::LocationHash, quote(stringHash(location)));
+            if (obj->isSubClass(UPNP_CLASS_MUSIC_ALBUM))
+                fields.emplace(BrowseColumn::Flags, flagExpression(ObjectFlag::Searchable, obj->hasFlag(ObjectFlag::Searchable)));
         }
 
         const Object2Table update(std::move(fields), Operation::Update, browseColumnMapper);
@@ -3115,16 +3118,20 @@ int SQLDatabase::_getAutoscanObjectID(int autoscanID)
     return INVALID_OBJECT_ID;
 }
 
+std::string SQLDatabase::flagExpression(ObjectFlag flag, bool enabled) const
+{
+    return fmt::format("({} {} {})", browseColumnMapper->mapQuoted(BrowseColumn::Flags, true), enabled ? "|" : "& ~", CdsObject::getFlag(flag));
+}
+
 void SQLDatabase::_autoscanChangePersistentFlag(int objectID, bool persistent)
 {
     if (objectID == INVALID_OBJECT_ID) {
         log_warning("cannot change autoscan to persistent {} with illegal ID", persistent);
         return;
     }
-    static const auto OBJECT_FLAG_PERSISTENT_CONTAINER = CdsObject::getFlag(ObjectFlag::PersistentContainer);
     auto dict = std::map<BrowseColumn, std::string> {
         { BrowseColumn::Id, quote(objectID) },
-        { BrowseColumn::Flags, fmt::format("({} {}{})", browseColumnMapper->mapQuoted(BrowseColumn::Flags, true), (persistent ? " | " : " & ~"), OBJECT_FLAG_PERSISTENT_CONTAINER) }
+        { BrowseColumn::Flags, flagExpression(ObjectFlag::PersistentContainer, persistent) }
     };
     auto ot = Object2Table(std::move(dict), Operation::Update, browseColumnMapper);
     exec(ot.sqlForUpdate(nullptr));
