@@ -1450,6 +1450,11 @@ Set properties for box.
    Activate/deactivate box content for search. Especially relevant for artists, albums and genres.
    To avoid duplicate results in search only one box of each type should be searchable.
    The respective layout may overwrite the setting to enforce this rule.
+   The default and classical JavaScript audio layouts prefer complete albums under
+   Albums over the track subsets under individual artists. The artist views remain
+   browsable and can supply search results if Albums is disabled or not searchable.
+   For an existing library, run **Rescan with Name Updates** to refresh album
+   search flags without changing object IDs.
 
    .. confval:: box size
       :type: :confval:`Interval`

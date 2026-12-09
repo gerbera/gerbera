@@ -153,7 +153,8 @@ function importAudio(obj, cont, rootPath, autoscanId, containerType) {
   const result = [];
 
   createUserChain(obj, audio, _Chain, boxSetup, chainSetup, result, rootPath);
-  var albumSearch = false;
+  // Reserve search for the complete album even though artist subsets are added first.
+  var albumSearch = boxSetup[BK_audioAllAlbums].enabled && boxSetup[BK_audioAllAlbums].searchable;
   var artistSearch = false;
   var genreSearch = false;
 
@@ -205,13 +206,6 @@ function importAudio(obj, cont, rootPath, autoscanId, containerType) {
     obj.title = titleBackup; // Restore the title
   }
 
-  // 'chain.album' is NOT searchable by default.
-  // it shall be enabled at least in one of the following trees:
-  //  - chain.audio/chain.allArtists/chain.artist/chain.album (boxSetup[BK_audioAllArtists].enabled)
-  //  - chain.audio/chain.allAlbums/chain.album (boxSetup[BK_audioAllAlbums].enabled)
-  //
-  // If you change the sequence of if's below, you might get into issues!
-
   if (boxSetup[BK_audioAllArtists].enabled) {
     const titleBackup = obj.title;
     obj.title = audio.track + audio.title;
@@ -233,8 +227,7 @@ function importAudio(obj, cont, rootPath, autoscanId, containerType) {
     const titleBackup = obj.title;
     obj.title = audio.track + audio.title;
 
-    chain.album.searchable = boxSetup[BK_audioAllAlbums].searchable && !albumSearch;
-    albumSearch = albumSearch || chain.album.searchable;
+    chain.album.searchable = boxSetup[BK_audioAllAlbums].searchable;
 
     chain.album.location = audio.dir.join('_');
     container = addContainerTree([chain.audio, chain.allAlbums, chain.album]);
@@ -1044,7 +1037,7 @@ function importAudioClassical(obj, cont, rootPath, autoscanId, containerType) {
   const result = [];
 
   createUserChain(obj, audio, _Chain, boxSetup, chainSetup, result, rootPath);
-  var albumSearch = false;
+  var albumSearch = boxSetup[BK_audioAllAlbums].enabled && boxSetup[BK_audioAllAlbums].searchable;
   var genreSearch = false;
 
   var container;
@@ -1074,8 +1067,7 @@ function importAudioClassical(obj, cont, rootPath, autoscanId, containerType) {
     const titleBackup = obj.title;
     obj.title = audio.track + audio.title;
 
-    chain.album.searchable = boxSetup[BK_audioAllAlbums].searchable && !albumSearch;
-    albumSearch = albumSearch || chain.album.searchable;
+    chain.album.searchable = boxSetup[BK_audioAllAlbums].searchable;
 
     chain.album.location = audio.dir.join('_');
     container = addContainerTree([chain.audio, chain.allAlbums, chain.album, chain.composer]);

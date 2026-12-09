@@ -316,6 +316,8 @@ void ScriptTestFixture::addConfig(
             duk_push_string(ctx, value.c_str());
             duk_put_prop_string(ctx, -2, key.c_str());
         }
+        duk_push_true(ctx);
+        duk_put_prop_string(ctx, -2, "searchable");
         duk_put_prop_string(ctx, -2, boxLayout.key.c_str());
     }
     duk_put_prop_string(ctx, -2, "/import/scripting/virtual-layout/boxlayout/box"); // box-layout
