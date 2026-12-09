@@ -543,6 +543,47 @@ TEST_F(ParserTest, SearchCriteriaBroken)
         ""));
 }
 
+TEST_F(ParserTest, SearchCriteriaMalformedRejected)
+{
+    // Malformed criteria used to return a null AST (dereferenced by SQLDatabase::search)
+    // or to make the parser re-evaluate the same token forever. Both must now raise a
+    // SearchParseException so the UPnP action answers with a fault instead of dying.
+    DefaultSQLEmitter emitter(database, columnMapper, columnMapper, columnMapper, columnMapper);
+
+    const std::vector<std::string> malformed {
+        "and",
+        "or",
+        "\"",
+        "and title = \"x\"",
+        "(dc:title=\"x\" and",
+        "dc:title exists",
+        ")",
+        "dc:title=\"x\" )",
+        "(\"",
+        "(=)",
+        "(and dc:title=\"x\")",
+    };
+    for (const auto& criteria : malformed) {
+        SCOPED_TRACE(criteria);
+        columnMapper->resetCnt();
+        auto parser = SearchParser(emitter, criteria);
+        EXPECT_THROW(parser.parse(), SearchParseException);
+    }
+}
+
+TEST_F(ParserTest, SearchCriteriaValidStillParses)
+{
+    // Regression guard: rejecting malformed input must not reject valid criteria.
+    EXPECT_TRUE(executeSearchParserTest("dc:title=\"Hospital Roll Call\"",
+        "(_meta_query0_._property_name_='dc:title' AND LOWER(_meta_query0_._property_value_)=LOWER('Hospital Roll Call'))"));
+
+    EXPECT_TRUE(executeSearchParserTest("upnp:album exists true or dc:title contains \"Midnight\"",
+        "(_meta_query1_._property_name_='upnp:album' AND _meta_query1_._property_value_ IS NOT NULL) OR (_meta_query0_._property_name_='dc:title' AND LOWER(_meta_query0_._property_value_) LIKE LOWER('%Midnight%'))"));
+
+    EXPECT_TRUE(executeSearchParserTest("(dc:title=\"x\" and upnp:artist=\"y\")",
+        "((_meta_query1_._property_name_='dc:title' AND LOWER(_meta_query1_._property_value_)=LOWER('x')) AND (_meta_query0_._property_name_='upnp:artist' AND LOWER(_meta_query0_._property_value_)=LOWER('y')))"));
+}
+
 TEST_F(ParserTest, SearchCriteriaWithNestedParentheses)
 {
     // parenthesis nesting up to the parser limit is still handled
