@@ -137,6 +137,16 @@ protected:
 
     void TearDown() override { fs::remove_all(directory); }
 
+    static std::shared_ptr<CdsItem> makeFlacTrack(const fs::path& folder, int id)
+    {
+        auto track = std::make_shared<CdsItem>(CdsEntryType::File);
+        track->setID(id);
+        track->setClass(UPNP_CLASS_MUSIC_TRACK);
+        track->setLocation(folder / "track.flac", CdsEntryType::File);
+        track->addResource(std::make_shared<CdsResource>(ContentHandler::FLAC, ResourcePurpose::Thumbnail));
+        return track;
+    }
+
     fs::path directory;
     std::shared_ptr<CoverArtPriorityConfig> config;
     std::shared_ptr<ConfigDefinition> definition;
@@ -238,11 +248,7 @@ TEST_F(CoverArtPriorityTest, ArtworkPriorityUsesConfiguredFileOrderCaseAndTheme)
     const auto lowercaseCover = folderPath / "cover.jpg";
     const auto exactLookup = fs::exists(lowercaseCover) ? lowercaseCover : folderCover;
 
-    auto track = std::make_shared<CdsItem>(CdsEntryType::File);
-    track->setID(101);
-    track->setClass(UPNP_CLASS_MUSIC_TRACK);
-    track->setLocation(folderPath / "track.flac", CdsEntryType::File);
-    track->addResource(std::make_shared<CdsResource>(ContentHandler::FLAC, ResourcePurpose::Thumbnail));
+    auto track = makeFlacTrack(folderPath, 101);
     const auto scan = std::make_shared<AutoscanDirectory>(folderPath, AutoscanScanMode::Timed, false, false);
 
     struct TestCase {
@@ -310,6 +316,48 @@ TEST_F(CoverArtPriorityTest, ArtworkPriorityUsesConfiguredFileOrderCaseAndTheme)
     EXPECT_EQ(album->getResource(ResourcePurpose::Thumbnail), nullptr);
 }
 
+TEST_F(CoverArtPriorityTest, ArtistsUseNamedArtThenTheirClassIconAndNeverTrackOrFolderArt)
+{
+    config->files = { "cover.jpg", "%artist%.png", "%upnpclass%-%filename%.png", "%upnpclass%.png" };
+    const auto icon = config->directory / "object.container.person.musicArtist.png";
+    const auto portrait = config->directory / "object.container.person.musicArtist-Artist.png";
+    std::ofstream(config->directory / "object.container.png") << "folder";
+    std::ofstream(config->directory / "cover.jpg") << "generic cover";
+    std::ofstream(config->directory / "Other.png") << "album artist";
+    auto track = makeFlacTrack(directory / "album", 101);
+
+    for (const auto* priority : { "", "embedded, pattern" }) {
+        SCOPED_TRACE(priority);
+        config->priority = priority;
+        ImportService importer(context, converters);
+        importer.run(nullptr);
+        auto artist = std::make_shared<CdsContainer>("Artist", UPNP_CLASS_MUSIC_ARTIST);
+        artist->addMetaData(MetadataFields::M_ARTIST, "Other");
+        artist->setArtworkSource(track->getID());
+        artist->addResource(track->getResource(ResourcePurpose::Thumbnail)->clone());
+        std::vector<int> newIds;
+        const auto refresh = [&] {
+            importer.clearCache();
+            importer.addContainerTree(0, { artist }, track, newIds);
+            return database->container->getResource(ResourcePurpose::Thumbnail);
+        };
+        EXPECT_EQ(refresh(), nullptr);
+        std::ofstream(icon) << "artist icon";
+        auto art = refresh();
+        ASSERT_NE(art, nullptr);
+        EXPECT_EQ(art->getAttribute(ResourceAttribute::RESOURCE_FILE), icon.string());
+        EXPECT_EQ(art->getOption(RESOURCE_OPTION_CONTAINER_ART_FALLBACK), "yes");
+        std::ofstream(portrait) << "portrait";
+        art = refresh();
+        ASSERT_NE(art, nullptr);
+        EXPECT_EQ(art->getAttribute(ResourceAttribute::RESOURCE_FILE), portrait.string());
+        EXPECT_TRUE(art->getOption(RESOURCE_OPTION_CONTAINER_ART_FALLBACK).empty());
+        fs::remove(portrait);
+        fs::remove(icon);
+        EXPECT_EQ(refresh(), nullptr);
+    }
+}
+
 TEST_F(CoverArtPriorityTest, BoxCoverIsUsedOnlyForVirtualAlbum)
 {
     config->priority = "pattern, embedded";
@@ -334,18 +382,14 @@ TEST_F(CoverArtPriorityTest, BoxCoverIsUsedOnlyForVirtualAlbum)
     for (int part : { 1, 2, 3 }) {
         const auto discFolder = albumFolder / (part == 3 ? "Megamix CD" : "CD " + std::to_string(part));
         fs::create_directories(discFolder);
-        auto track = std::make_shared<CdsItem>(CdsEntryType::File);
-        track->setID(100 + part);
-        track->setClass(UPNP_CLASS_MUSIC_TRACK);
+        auto track = makeFlacTrack(discFolder, 100 + part);
         track->setPartNumber(part);
         if (part == 3) {
             track->addMetaData(MetadataFields::M_ALBUM, "Album");
             track->addMetaData(MetadataFields::M_ALBUMARTIST, "Various Artists");
         }
         track->setTrackNumber(1);
-        track->setLocation(discFolder / "track.flac", CdsEntryType::File);
-        auto embedded = std::make_shared<CdsResource>(ContentHandler::FLAC, ResourcePurpose::Thumbnail);
-        track->addResource(embedded);
+        auto embedded = track->getResource(ResourcePurpose::Thumbnail);
         database->tracks.emplace(track->getID(), track);
 
         auto disc = std::make_shared<CdsContainer>(CdsEntryType::Directory);

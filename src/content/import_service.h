@@ -44,6 +44,7 @@ class CdsItem;
 class CdsObject;
 class CdsResource;
 class Config;
+class ContainerArtHandler;
 class ContentManager;
 class Context;
 class ConverterManager;
@@ -280,8 +281,12 @@ private:
         bool reconcileExisting);
     void fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task);
     void updateFanArt(const std::shared_ptr<StateCache>& stateCache, bool isDir);
-    /// @brief Select and store artwork for a container using the configured source order.
-    void assignMediaArtwork(
+    std::shared_ptr<CdsResource> findMediaArtwork(
+        const std::shared_ptr<CdsContainer>& container,
+        const std::shared_ptr<CdsObject>& item,
+        ContainerArtHandler& handler);
+    /// @brief Use configured container artwork when no media source is offered or matches.
+    void assignContainerArtwork(
         const std::shared_ptr<CdsContainer>& container,
         const std::shared_ptr<CdsObject>& item,
         bool doUpdate);
