@@ -267,6 +267,13 @@ protected:
         = 0;
 };
 
+// Declare these before any caller can instantiate the generic insert,
+// which does not use the object ID.
+template <>
+std::string TableAdaptor<BrowseColumn, CdsObject>::sqlForInsert(const std::shared_ptr<CdsObject>& obj) const;
+template <>
+std::string TableAdaptor<MetadataColumn, CdsObject>::sqlForInsert(const std::shared_ptr<CdsObject>& obj) const;
+
 /// @brief Adaptor for operations on mt_cds_objects Table
 class Object2Table : public TableAdaptor<BrowseColumn, CdsObject> {
 public:
