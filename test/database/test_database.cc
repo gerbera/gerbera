@@ -401,6 +401,21 @@ TEST_P(LayoutTitleUpdateTest, LayoutTitleUpdateKeepsIdsAndPlaybackState)
     EXPECT_EQ(playlistTrack->getMetaData(MetadataFields::M_CONTENT_CLASS), UPNP_CLASS_PLAYLIST_ITEM);
 }
 
+TEST_P(LayoutTitleUpdateTest, LayoutTitleInsertKeepsMetadataOwners)
+{
+    const int containerId = addContainer("Old Box");
+    const int albumId = addLayoutAlbum("Old Album");
+    ASSERT_TRUE(database->loadObject(containerId)->getMetaGroup(MetadataFields::M_TITLE).empty());
+
+    database->updateLayoutTitles({ prepareAlbumRename(containerId, "New Box"), prepareAlbumRename(albumId, "New Album") });
+
+    auto container = database->loadObject(containerId);
+    auto album = database->loadObject(albumId);
+    EXPECT_EQ(container->getMetaGroup(MetadataFields::M_TITLE), std::vector<std::string> { "New Box" });
+    EXPECT_EQ(album->getMetaGroup(MetadataFields::M_TITLE), std::vector<std::string> { "New Album" });
+    EXPECT_EQ(album->getMetaData(MetadataFields::M_GENRE), "Test genre");
+}
+
 TEST_P(LayoutTitleUpdateTest, LayoutTitleUpdateRollsBackWhenLaterTitleUpdateFails)
 {
     auto file = addFile(1);
