@@ -255,6 +255,8 @@ std::unique_ptr<ASTNode> SearchParser::parseSearchExpression()
                 throw SearchParseException("Cannot construct ASTOrOperator/ASTAndOperator without rhs", LINE_MESSAGE);
         }
     }
+    if (!root)
+        throw SearchParseException(fmt::format("Failed to parse expression {}", lexer->getValue()), LINE_MESSAGE);
     return root;
 }
 

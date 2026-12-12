@@ -94,6 +94,7 @@ public:
     explicit SearchLexer(std::string input);
 
     std::unique_ptr<SearchToken> nextToken();
+    std::string getValue() const { return input; }
 
 protected:
     std::string nextStringToken(const std::string& input);
