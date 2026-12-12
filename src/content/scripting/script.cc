@@ -101,6 +101,12 @@ void Script::setIntProperty(const std::string& name, int value, int checkValue)
     }
 }
 
+void Script::setNumberProperty(const std::string& name, double value)
+{
+    duk_push_number(ctx, value);
+    duk_put_prop_string(ctx, -2, camelCaseString(name).c_str());
+}
+
 void Script::setBoolProperty(const std::string& name, bool value)
 {
     duk_push_int(ctx, value ? 1 : 0);
@@ -739,7 +745,7 @@ std::shared_ptr<CdsObject> Script::dukObject2cdsObject(const std::shared_ptr<Cds
     if (!obj)
         return nullptr;
 
-    int mtime = ScriptNamedProperty(ctx, "mtime").getIntValue(0);
+    auto mtime = static_cast<std::int64_t>(ScriptNamedProperty(ctx, "mtime").getNumberValue(0));
     if (mtime > 0) {
         obj->setMTime(std::chrono::seconds(mtime));
     }
@@ -959,9 +965,9 @@ void Script::cdsObject2dukObject(const std::shared_ptr<CdsObject>& obj)
     setProperty("source", CdsObject::mapSource(obj->getSource()), false);
     setProperty("entryType", CdsObject::mapEntryType(obj->getEntryType()), false);
 
-    setIntProperty("mtime", static_cast<int>(obj->getMTime().count()));
-    setIntProperty("utime", static_cast<int>(obj->getUTime().count()));
-    setIntProperty("sizeOnDisk", static_cast<int>(obj->getSizeOnDisk()));
+    setNumberProperty("mtime", static_cast<double>(obj->getMTime().count()));
+    setNumberProperty("utime", static_cast<double>(obj->getUTime().count()));
+    setNumberProperty("sizeOnDisk", static_cast<double>(obj->getSizeOnDisk()));
     setIntProperty("flags", obj->getFlags());
 
     setBoolProperty("restricted", obj->isRestricted());

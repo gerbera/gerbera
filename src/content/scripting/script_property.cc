@@ -120,6 +120,19 @@ int ScriptProperty::getIntValue(int defValue) const
     return duk_to_int32(ctx, index);
 }
 
+double ScriptProperty::getNumberValue(double defValue) const
+{
+    if (!isValid()) {
+        return defValue;
+    }
+
+    if (duk_is_null_or_undefined(ctx, index)) {
+        return defValue;
+    }
+
+    return duk_to_number(ctx, index);
+}
+
 int ScriptProperty::getBoolValue() const
 {
     if (!isValid()) {
