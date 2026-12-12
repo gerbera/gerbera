@@ -26,7 +26,6 @@
 
 #include "import_service.h" // API
 
-#include "autoscan_setting.h"
 #include "cds/cds_container.h"
 #include "cds/cds_item.h"
 #include "cds/cds_resource.h"
@@ -53,6 +52,7 @@
 #include "scripting/import_script.h"
 #include "scripting/metafile_parser_script.h"
 #include "scripting/playlist_parser_script.h"
+#include "writable_playlist_catalog.h"
 #endif
 
 #include <algorithm>
@@ -475,7 +475,7 @@ std::shared_ptr<CdsObject> ImportService::doImport(
         createContainers(stateCache, CDS_ID_FS_ROOT, settings);
         createItems(stateCache, settings);
         updateFanArt(stateCache, isDir);
-        fillLayout(stateCache, task);
+        const bool layoutComplete = fillLayout(stateCache, task, settings.requirePlaylistLayout ? location : fs::path {}, settings.deferredPlaylistRemovals);
 
         // update currentContent
         for (auto&& [itemPath, stateEntry] : stateCache->contentStateCache) {
@@ -501,7 +501,7 @@ std::shared_ptr<CdsObject> ImportService::doImport(
             activeScan.clear();
         if (importStateCache->contentStateCache.size() < stateCache->contentStateCache.size())
             importStateCache = stateCache;
-        return stateCache->getObject(location);
+        return layoutComplete ? stateCache->getObject(location) : nullptr;
     } catch (const fs::filesystem_error&) {
         if (activeScan == location)
             activeScan.clear();
@@ -683,9 +683,12 @@ void ImportService::createContainers(
 
 bool ImportService::isMediaOrPlaylistItem(const std::shared_ptr<CdsObject>& obj) const
 {
-    if (!obj)
-        return false;
-    if (obj->isMediaItem() || obj->isSubClass(UPNP_CLASS_PLAYLIST_ITEM))
+    return obj && (obj->isMediaItem() || isPlaylistItem(obj));
+}
+
+bool ImportService::isPlaylistItem(const std::shared_ptr<CdsObject>& obj) const
+{
+    if (obj->isSubClass(UPNP_CLASS_PLAYLIST_ITEM))
         return true;
     if (!obj->isItem())
         return false;
@@ -776,6 +779,9 @@ void ImportService::createItems(
             if (cdsObj && cdsObj->isItem()) {
                 auto isChanged = settings.refreshExisting || (settings.changedObject && settings.changedObject->getID() == cdsObj->getID())
                     || stateEntry->getMTime() != cdsObj->getMTime() || cdsObj->getLocation().string() != dirEntry.path().string();
+#ifdef HAVE_JS
+                isChanged = isChanged || context->getWritablePlaylists()->needsLayoutRefresh(cdsObj);
+#endif
                 if (autoscanDir && autoscanDir->getForceRescan())
                     isChanged = isChanged || cdsObj->getClass().empty() || cdsObj->getClass() == UPNP_CLASS_ITEM;
                 if (isChanged) {
@@ -951,18 +957,22 @@ void ImportService::updateSingleItem(
     }
 }
 
-void ImportService::fillLayout(
+bool ImportService::fillLayout(
     const std::shared_ptr<StateCache>& stateCache,
-    const std::shared_ptr<GenericTask>& task)
+    const std::shared_ptr<GenericTask>& task,
+    const fs::path& requiredPlaylist, DeferredPlaylistRemovals deferredRemovals)
 {
+    bool complete = requiredPlaylist.empty();
 #ifdef HAVE_JS
     std::unordered_set<int> playlists;
 #endif
     for (auto&& [contPath, stateEntry] : stateCache->contentStateCache) {
         if (!stateEntry || stateEntry->getState() != ImportState::Created)
             continue;
-        stateCache->contentStateCache.at(contPath)->setObject(ImportState::Loaded, stateEntry->getObject());
-        fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task);
+        stateEntry->setState(ImportState::Loaded);
+        const bool required = contPath == requiredPlaylist;
+        if (fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task, required ? deferredRemovals : std::nullopt) && required)
+            complete = true;
 #ifdef HAVE_JS
         if (stateEntry->getObject()->isMediaItem()) {
             for (int id : database->getRefObjects(stateEntry->getObject()->getID(), CdsEntryType::VirtualItem)) {
@@ -984,13 +994,15 @@ void ImportService::fillLayout(
         (service ? service.get() : this)->fillSingleLayout(nullptr, playlist, nullptr, task);
     }
 #endif
+    return complete;
 }
 
-void ImportService::fillSingleLayout(
+bool ImportService::fillSingleLayout(
     const std::shared_ptr<ContentState>& state,
     std::shared_ptr<CdsObject> object,
     const std::shared_ptr<CdsContainer>& parent,
-    const std::shared_ptr<GenericTask>& task)
+    const std::shared_ptr<GenericTask>& task,
+    [[maybe_unused]] DeferredPlaylistRemovals deferredRemovals)
 {
     std::shared_ptr<CdsObject> cdsObject = state ? state->getObject() : std::move(object);
     log_debug("cds {}, layout {}, autoscanDir {}", !!cdsObject, !!layout, !!autoscanDir);
@@ -1003,29 +1015,30 @@ void ImportService::fillSingleLayout(
 
             if (contentType == CONTENT_TYPE_PLAYLIST) {
 #ifdef HAVE_JS
-                try {
-                    if (playlistParserScript) {
-                        // only lock mutex while processing playlist layout
-                        LayoutAutoLock lock(layoutMutex);
-                        std::unordered_set<int> previous;
-                        for (auto type : { CdsEntryType::VirtualContainer, CdsEntryType::PlaylistContainer }) {
-                            for (int id : database->getRefObjects(cdsObject->getID(), type)) {
-                                auto param = BrowseParam(database->loadObject(id), BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS);
-                                for (auto&& item : database->browse(param))
-                                    previous.insert(item->getID());
-                            }
-                        }
-                        bool hasResult = false;
-                        auto current = playlistParserScript->processPlaylistObject(cdsObject, task, rootPath, hasResult);
-                        if (hasResult) {
-                            for (int id : previous) {
-                                if (std::find(current.begin(), current.end(), id) == current.end())
-                                    database->removeObject(id, "", false);
-                            }
+                if (playlistParserScript) {
+                    // only lock mutex while processing playlist layout
+                    LayoutAutoLock lock(layoutMutex);
+                    std::unordered_set<int> previous;
+                    for (auto type : { CdsEntryType::VirtualContainer, CdsEntryType::PlaylistContainer }) {
+                        for (int id : database->getRefObjects(cdsObject->getID(), type)) {
+                            auto param = BrowseParam(database->loadObject(id), BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS);
+                            for (auto&& item : database->browse(param))
+                                previous.insert(item->getID());
                         }
                     }
-                } catch (const std::runtime_error& e) {
-                    log_error("{}", EX(e));
+                    bool hasResult = false;
+                    auto current = playlistParserScript->processPlaylistObject(cdsObject, task, rootPath, hasResult);
+                    if (hasResult) {
+                        for (int id : current)
+                            previous.erase(id);
+                        if (deferredRemovals) {
+                            deferredRemovals->get() = std::move(previous);
+                        } else {
+                            for (int id : previous)
+                                database->removeObject(id, "", false);
+                        }
+                    }
+                    return hasResult || !deferredRemovals;
                 }
 #else
                 log_warning("Playlist {} will not be parsed: Gerbera was compiled without JS support!", cdsObject->getLocation().c_str());
@@ -1040,6 +1053,7 @@ void ImportService::fillSingleLayout(
             log_error("{}", EX(ex));
         }
     }
+    return false;
 }
 
 void ImportService::processItemLayout(
@@ -1513,6 +1527,10 @@ std::pair<int, bool> ImportService::addContainerTree(
             if (!hasCaseSensitiveNames) {
                 subTree = toLower(subTree);
             }
+#ifdef HAVE_JS
+            if (item->hasFlag(ObjectFlag::PlaylistReference))
+                subTree = context->getWritablePlaylists()->layoutKey(item, subTree);
+#endif
             if (!capture && !containerCache.at(subTree)) {
                 auto cont = database->findObjectByPath(subTree, UNUSED_CLIENT_GROUP, DbFileType::Virtual);
                 if (cont && cont->isContainer())

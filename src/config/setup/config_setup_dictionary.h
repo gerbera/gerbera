@@ -53,6 +53,9 @@ protected:
     bool doExtend = false;
     std::map<std::string, std::string> defaultEntries;
 
+    /// @brief Last status in the editor's list, applying to the current item.
+    static std::string getItemStatus(const std::map<std::string, std::string>& arguments);
+
     /// @brief Creates a dictionary from an XML nodeset.
     /// @param config manager for registration
     /// @param element starting element of the nodeset.

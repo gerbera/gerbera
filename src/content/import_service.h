@@ -26,6 +26,7 @@
 #ifndef __IMPORT_SERVICE_H__
 #define __IMPORT_SERVICE_H__
 
+#include "autoscan_setting.h"
 #include "util/grb_fs.h"
 
 #include <functional>
@@ -38,7 +39,6 @@
 enum class ArtworkSource;
 class AutoscanDirectory;
 enum class AutoscanMediaMode;
-class AutoScanSetting;
 class CdsContainer;
 class CdsItem;
 class CdsObject;
@@ -279,7 +279,8 @@ private:
         const std::shared_ptr<CdsContainer>& parent,
         const std::string& contentType,
         bool reconcileExisting);
-    void fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task);
+    /// @return Whether the requested playlist was parsed, or no playlist was required.
+    bool fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task, const fs::path& requiredPlaylist, DeferredPlaylistRemovals deferredRemovals);
     void updateFanArt(const std::shared_ptr<StateCache>& stateCache, bool isDir);
     std::shared_ptr<CdsResource> findMediaArtwork(
         const std::shared_ptr<CdsContainer>& container,
@@ -325,6 +326,8 @@ public:
 
     /// @brief Whether the object's class or configured content type identifies media or a playlist.
     bool isMediaOrPlaylistItem(const std::shared_ptr<CdsObject>& obj) const;
+    /// Whether the item's class or MIME content mapping identifies a playlist.
+    bool isPlaylistItem(const std::shared_ptr<CdsObject>& obj) const;
 
     /// @brief initialise import service with runtime properties
     void run(
@@ -357,16 +360,18 @@ public:
         const fs::directory_entry& dirEntry,
         const std::string& upnpClass);
 
-    /// @brief create layout of a single itme
+    /// @brief create layout of a single item
     /// @param state item state
     /// @param object object to create layout used to make code compatible with legacy scan
     /// @param parent parent container
     /// @param task import task associated
-    void fillSingleLayout(
+    /// @return Whether the playlist parser completed for this item.
+    bool fillSingleLayout(
         const std::shared_ptr<ContentState>& state,
         std::shared_ptr<CdsObject> object,
         const std::shared_ptr<CdsContainer>& parent,
-        const std::shared_ptr<GenericTask>& task);
+        const std::shared_ptr<GenericTask>& task,
+        DeferredPlaylistRemovals deferredRemovals = std::nullopt);
 
     /// @brief check whether file is hiddem
     bool isHiddenFile(

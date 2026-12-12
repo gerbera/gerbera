@@ -107,6 +107,12 @@ bool ConfigDictionarySetup::createNodeFromDefaults(const std::shared_ptr<pugi::x
     return true;
 }
 
+std::string ConfigDictionarySetup::getItemStatus(const std::map<std::string, std::string>& arguments)
+{
+    const auto statuses = splitString(getValueOrDefault(arguments, "status"), ',');
+    return statuses.empty() ? std::string() : statuses.back();
+}
+
 bool ConfigDictionarySetup::updateItem(
     const std::vector<std::size_t>& indexList,
     const std::string& optItem,
@@ -347,8 +353,7 @@ bool ConfigKeyedDictionarySetup::updateDetail(const std::string& item, std::stri
         return false;
     auto dictionary = std::static_pointer_cast<DictionaryOption>(optionValue);
     const auto key = dictionary->getKey(index);
-    const auto statuses = arguments ? splitString(getValueOrDefault(*arguments, "status"), ',') : std::vector<std::string> {};
-    const auto status = statuses.empty() ? std::string() : statuses.back();
+    const auto status = arguments ? getItemStatus(*arguments) : std::string();
     if (status == STATUS_REMOVED)
         return updateItem(indices, parent, config, dictionary, key, "", status);
     if (status == STATUS_KILLED || (status == STATUS_RESET && item != valPath)) {

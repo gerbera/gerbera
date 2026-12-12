@@ -36,12 +36,54 @@
 
 #include "upnp_service.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
+#ifdef HAVE_JS
+#include <initializer_list>
+#include <pugixml.hpp>
+#include <string_view>
+#include <utility>
+#endif
+
 class CdsObject;
-class Context;
+class Content;
 class Database;
+
+#ifdef HAVE_JS
+enum class PlaylistAction {
+    Create,
+    Append,
+    Reorder,
+    Update,
+    Move,
+    Destroy,
+};
+
+/// @brief Parse and validate the arguments of a playlist write action.
+class PlaylistWriteRequest {
+public:
+    PlaylistWriteRequest(const ActionRequest& request, std::shared_ptr<Database> database, PlaylistAction action);
+
+    std::shared_ptr<CdsObject> parent(const std::string& name = "ContainerID") const;
+    std::shared_ptr<CdsObject> item() const;
+    int replacement() const;
+    std::pair<std::string, bool> creationMetadata() const;
+    std::vector<int> order(const std::string& name) const;
+
+private:
+    static bool hasSimpleContent(pugi::xml_node node);
+    static int objectID(std::string_view value);
+    void requireArguments(std::initializer_list<std::string> names) const;
+    std::shared_ptr<CdsObject> loadObject(const std::string& name, int error) const;
+
+    std::shared_ptr<Database> database;
+    std::string group;
+    std::unique_ptr<pugi::xml_document> document;
+    pugi::xml_node root;
+};
+#endif
 
 /// @brief This class is responsible for the UPnP Content Directory Service operations.
 ///
@@ -59,6 +101,8 @@ private:
 
     /// @brief All strings in the XML will be cut at this length.
     int stringLimit {};
+    void setBrowseResponse(ActionRequest& request, const std::vector<std::shared_ptr<CdsObject>>& objects,
+        const std::string& filter, int totalMatches) const;
 
     /// @brief UPnP standard defined action: Browse()
     /// @param request Incoming ActionRequest.
@@ -75,6 +119,10 @@ private:
     /// ui4 RequestedCount, string SortCriteria, string Result, ui4 NumberReturned,
     /// ui4 TotalMatches, ui4 UpdateID)
     void doSearch(ActionRequest& request);
+
+#ifdef HAVE_JS
+    void doPlaylistWrite(ActionRequest& request, PlaylistAction action) const;
+#endif
 
     /// @brief UPnP standard defined action: GetSearchCapabilities()
     /// @param request Incoming ActionRequest.
@@ -124,6 +172,9 @@ private:
     void markPlayedItem(const std::shared_ptr<CdsObject>& cdsObject, std::string title) const;
 
     std::shared_ptr<Database> database;
+#ifdef HAVE_JS
+    std::shared_ptr<Content> content;
+#endif
 
     std::vector<std::string> titleSegments;
     std::string resultSeparator;
@@ -132,8 +183,8 @@ private:
 public:
     /// @brief Constructor for the CDS, saves the service type and service id
     /// in internal variables.
-    explicit ContentDirectoryService(const std::shared_ptr<Context>& context,
-        const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
+    explicit ContentDirectoryService(std::shared_ptr<Content> content,
+        std::shared_ptr<UpnpXMLBuilder> xmlBuilder,
         UpnpDevice_Handle deviceHandle, int stringLimit, bool offline);
 
     /// @brief Processes an incoming SubscriptionRequest.

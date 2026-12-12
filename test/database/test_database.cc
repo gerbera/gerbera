@@ -36,6 +36,7 @@
 #include "upnp/clients.h"
 #include "upnp/xml_builder.h"
 #include "util/fmt_compat.h"
+#include "util/grb_fs.h"
 #include "util/tools.h"
 
 #ifdef HAVE_MYSQL
@@ -223,14 +224,14 @@ protected:
         return container->getID();
     }
 
-    int addReference(const std::shared_ptr<CdsItem>& file, int parent, int position, bool playlist = true)
+    int addReference(const std::shared_ptr<CdsItem>& file, int parent, int position, bool playlist = true, bool resolveByPath = false)
     {
         auto item = std::make_shared<CdsItem>(CdsEntryType::VirtualItem);
         file->copyTo(item);
         item->setID(INVALID_OBJECT_ID);
         item->setEntryType(CdsEntryType::VirtualItem);
         item->setVirtual(true);
-        item->setRefID(file->getID());
+        item->setRefID(resolveByPath ? INVALID_OBJECT_ID : file->getID());
         item->setParentID(parent);
         item->setTrackNumber(position);
         item->setFlag(ObjectFlag::UseResourceReference);
@@ -306,24 +307,43 @@ TEST_F(PlaylistDatabaseTest, OrdinaryVirtualReferencesRemainDeduplicated)
 TEST_F(PlaylistDatabaseTest, ReimportUpdatesMetadataWithoutLosingRepeatedPositions)
 {
     auto file = addFile(1);
+    GrbFile(file->getLocation()).writeTextFile("");
     file->addMetaData(MetadataFields::M_ALBUM, "Before");
+    file->addMetaData(MetadataFields::M_GENRE, "Former genre");
     database->updateObject(file, nullptr);
     int parent = addContainer("Playlist");
     int first = addReference(file, parent, 1);
     int repeated = addReference(file, parent, 3);
+    auto sql = std::dynamic_pointer_cast<SQLDatabase>(database);
+    ASSERT_NE(sql, nullptr);
+    sql->exec(fmt::format("UPDATE mt_metadata SET id = id + 2147483648 WHERE item_id IN ({}, {})", first, repeated));
+    database->storeInternalSetting("occurrence_marker_removed", "no");
+    sql->exec(fmt::format("CREATE TEMP TRIGGER observe_occurrence_marker AFTER DELETE ON mt_metadata "
+                          "WHEN OLD.item_id IN ({}, {}) AND OLD.property_name = 'upnp:contentClass' "
+                          "BEGIN UPDATE mt_internal_setting SET value = 'yes' WHERE key = 'occurrence_marker_removed'; END",
+        first, repeated));
     file->removeMetaData(MetadataFields::M_ALBUM);
     file->addMetaData(MetadataFields::M_ALBUM, "After");
+    file->addMetaData(MetadataFields::M_ARTIST, "Lead");
+    file->addMetaData(MetadataFields::M_ARTIST, "Guest");
+    file->addMetaData(MetadataFields::M_ARTIST, "Lead");
+    file->removeMetaData(MetadataFields::M_GENRE);
     database->updateObject(file, nullptr);
     EXPECT_EQ(addReference(file, parent, 1), first);
-    EXPECT_EQ(addReference(file, parent, 3), repeated);
+    // The playlist script can leave refID unset and let the database resolve the file by path.
+    EXPECT_EQ(addReference(file, parent, 3, true, true), repeated);
     for (int id : { first, repeated }) {
         auto item = std::dynamic_pointer_cast<CdsItem>(database->loadObject(id));
         ASSERT_NE(item, nullptr);
         EXPECT_EQ(item->getRefID(), file->getID());
         EXPECT_EQ(item->getMetaData(MetadataFields::M_ALBUM), "After");
+        EXPECT_EQ(item->getMetaGroup(MetadataFields::M_ARTIST), (std::vector<std::string> { "Lead", "Guest", "Lead" }));
+        EXPECT_TRUE(item->getMetaGroup(MetadataFields::M_GENRE).empty());
+        EXPECT_EQ(item->getMetaData(MetadataFields::M_CONTENT_CLASS), UPNP_CLASS_PLAYLIST_ITEM);
         EXPECT_EQ(item->getTrackNumber(), id == first ? 1 : 3);
     }
     EXPECT_EQ(database->getChildCounts({ parent }).at(parent), 2);
+    EXPECT_EQ(database->getInternalSetting("occurrence_marker_removed"), "no");
 }
 
 TEST_F(PlaylistDatabaseTest, UnpositionedPlaylistReferencesRemainDeduplicated)
