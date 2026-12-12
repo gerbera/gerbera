@@ -39,6 +39,7 @@
 - Fix internal transcoding with ffmpeg
 - Fix internal video (mpeg) transcoding
 - Fix main debian package name
+- Fix missing metadata owner during layout title updates
 - Fix Package manifests after upload
 - Fix potential underflow in parseParameter
 - Fix sorting of files in structured import
@@ -59,6 +60,7 @@
 - Map AIFF MIME types to the built-in AIFF reader
 - Pass the client quirks to the DIDL of search results
 - Prefer Alpine CDN bootstrap with verified GitLab fallback
+- Prefer artist-specific artwork over inherited track and folder images
 - Preserve album and track IDs on display-name rescans
 - Preserve fractional MP4 BPM with configurable conflict priority
 - Preserve multiple genres in WebM and WMV metadata
@@ -68,6 +70,7 @@
 - Recover SQLite and PostgreSQL foreign-key import failures without stopping the database
 - Refactor ContentPathSetup
 - Refactor StringSetupArguments
+- Reject malformed search criteria instead of null-deref or infinite loop
 - Run Docker debug builds on native amd64 and arm64 runners
 - Seek in transcoded streams of constant bit rate
 - Serve transcoded streams to HTTP/1.0 clients
@@ -83,7 +86,7 @@
 - Update to cxxopts-gf81e75
 - Update to ffmpegthumbnailer 2.4.1
 - Update to fmt 12.2.1
-- Update to pupnp 22.3.0
+- Update to pupnp 22.4.1
 - Use album cover for named disc folders
 - Use fmt exception formatting
 - Wait for client grid rendering in browser tests
