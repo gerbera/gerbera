@@ -93,12 +93,14 @@ public:
     std::shared_ptr<SQLResult> select(const std::string& query) override
     {
         lastStatement = query;
+        ++selectCount;
         return std::make_shared<Sqlite3Result>();
     }
 
     void execMultiStatement(const std::vector<std::string>&) override { }
 
     std::string lastStatement;
+    int selectCount = 0;
     std::function<void(const std::string&)> onQuote;
 };
 
@@ -146,6 +148,51 @@ TEST_F(DatabaseTest, OverlappingSearchesKeepMetadataJoins)
     ASSERT_TRUE(nested);
     EXPECT_NE(database->lastStatement.find("LEFT JOIN [mt_metadata] [meta_query0] ON [c].[id] = [meta_query0].[item_id]"), std::string::npos);
     EXPECT_NE(database->lastStatement.find("[meta_query0].[property_name]='upnp:artist'"), std::string::npos);
+}
+
+TEST_F(DatabaseTest, SearchRestrictsMetadataJoinsBeforeFiltering)
+{
+    database->init();
+    SearchParam param { "0", R"(upnp:artist contains "artist" or upnp:album exists false)", "", 0, 1, false, "" };
+    database->search(param);
+
+    const auto& sql = database->lastStatement;
+    auto where = sql.find(" WHERE ");
+    ASSERT_NE(where, std::string::npos);
+    // Alias numbering depends on operand evaluation order.
+    EXPECT_LT(sql.find("[property_name]='upnp:artist'"), where);
+    EXPECT_LT(sql.find("[property_name]='upnp:album'"), where);
+    EXPECT_NE(sql.find("[property_name]='upnp:album' AND ", where), std::string::npos);
+    EXPECT_NE(sql.find("[property_value] IS NULL", where), std::string::npos);
+}
+
+TEST_F(DatabaseTest, ShortcutsSkipCountAndCaseFolding)
+{
+    database->init();
+    const auto before = database->selectCount;
+    database->getShortcuts();
+    EXPECT_EQ(database->selectCount - before, 1);
+    EXPECT_NE(database->lastStatement.find("[property_name]='upnp:shortcut' AND [meta_query0].[property_value]!=\"\""), std::string::npos);
+
+    SearchParam param { "0", R"(upnp:artist = "" or upnp:album != "Live")", "", 0, 1, false, "" };
+    database->search(param);
+    EXPECT_EQ(database->selectCount - before, 3);
+    EXPECT_NE(database->lastStatement.find("[property_value]=\"\""), std::string::npos);
+    EXPECT_NE(database->lastStatement.find("!=LOWER(\"Live\")"), std::string::npos);
+}
+
+TEST_F(DatabaseTest, SearchOrdersTiesBeforePaging)
+{
+    database->init();
+    SearchParam param { "0", R"(upnp:artist contains "Sven")", "", 7, 50, false, "" };
+    database->search(param);
+    EXPECT_NE(database->lastStatement.find(" COLLATE BINARY ASC, [c].[id] ASC LIMIT 50 OFFSET 7"), std::string::npos);
+
+    SearchParam sorted { "1", R"(upnp:artist contains "Sven")", "-upnp:artist,+upnp:originalTrackNumber,-@id", 1, 5, false, "" };
+    database->search(sorted);
+    const auto& sql = database->lastStatement;
+    EXPECT_NE(sql.find("[meta_prop0].[property_value] COLLATE BINARY DESC"), std::string::npos);
+    EXPECT_NE(sql.find("[c].[part_number] ASC, ([c].[track_number] IS NOT NULL) ASC, [c].[track_number] ASC, [c].[id] DESC LIMIT 5 OFFSET 1"), std::string::npos);
 }
 
 TEST_F(DatabaseTest, UpdateTest)

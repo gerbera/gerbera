@@ -24,6 +24,7 @@
 
 #include "config/result/autoscan.h"
 #include "content/onlineservice/online_service.h"
+#include "content/scripting/script_property.h"
 
 #include "mock/common_script_mock.h"
 #include "mock/duk_helper.h"
@@ -69,6 +70,11 @@ static duk_ret_t addContainerTree(duk_context* ctx)
         { "/Online Services/Apple Trailers/Post Date/2018-01", "83" },
     };
     std::vector<std::string> tree = ScriptTestFixture::addContainerTree(ctx, map);
+    if (!tree.empty() && tree.back() == "Album") {
+        duk_get_prop_index(ctx, 0, static_cast<duk_uarridx_t>(tree.size() - 1));
+        EXPECT_EQ(ScriptNamedProperty(ctx, "searchable").getBoolValue(), tree.at(1) == "Albums");
+        duk_pop(ctx);
+    }
     return ImportScriptTest::commonScriptMock->addContainerTree(tree);
 }
 

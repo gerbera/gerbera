@@ -566,4 +566,7 @@
     <version number="31" remark="original dictionary key for configuration changes">
         <script>ALTER TABLE "grb_config_value" ADD "original_key" text</script>
     </version>
+    <version number="32" remark="Index non-empty UPnP shortcuts">
+        <script>CREATE INDEX "mt_metadata_shortcut" ON mt_metadata(item_id) WHERE property_name='upnp:shortcut' AND property_value!=''</script>
+    </version>
 </upgrade>

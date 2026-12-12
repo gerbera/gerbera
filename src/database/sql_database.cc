@@ -50,6 +50,7 @@
 #include "sql_result.h"
 #include "sql_table.h"
 #include "upnp/clients.h"
+#include "upnp/upnp_common.h"
 #include "util/grb_net.h"
 #include "util/mime.h"
 #include "util/string_converter.h"
@@ -989,6 +990,8 @@ void SQLDatabase::updateLayoutTitles(const std::vector<std::shared_ptr<CdsObject
             const auto location = obj->getLocation().string();
             setCol(fields, BrowseColumn::Location, location, browseColMap);
             fields.emplace(BrowseColumn::LocationHash, quote(stringHash(location)));
+            if (obj->isSubClass(UPNP_CLASS_MUSIC_ALBUM))
+                fields.emplace(BrowseColumn::Flags, flagExpression(ObjectFlag::Searchable, obj->hasFlag(ObjectFlag::Searchable)));
         }
 
         const Object2Table update(std::move(fields), Operation::Update, browseColumnMapper);
@@ -1324,6 +1327,11 @@ void SQLDatabase::initDynContainers(const std::shared_ptr<CdsObject>& sParent)
 
 std::vector<std::shared_ptr<CdsObject>> SQLDatabase::search(SearchParam& param)
 {
+    return search(param, true);
+}
+
+std::vector<std::shared_ptr<CdsObject>> SQLDatabase::search(SearchParam& param, bool countMatches)
+{
     // Metadata aliases and JOINs are built incrementally and belong to this search.
     DefaultSQLEmitter sqlEmitter(shared_from_this(), searchColumnMapper, createMetadataMapper(), resourceColumnMapper, playstatusColumnMapper);
     auto searchParser = SearchParser(sqlEmitter, param.getSearchCriteria(), config->getIntOption(ConfigVal::UPNP_SEARCH_NESTING_LIMIT));
@@ -1362,43 +1370,34 @@ std::vector<std::shared_ptr<CdsObject>> SQLDatabase::search(SearchParam& param)
 
     bool rootContainer = param.getContainerID() == 0;
 
-    std::string countSQL;
-    if (rootContainer) {
-        // Use faster, non-recursive search for root container
-        countSQL = fmt::format("SELECT COUNT(DISTINCT {}) FROM {} WHERE {}", searchColumnMapper->mapQuoted(UPNP_SEARCH_ID), coreSQL, searchSQL);
-    } else {
-        // Use recursive container search
-        const std::string countSelect = fmt::format("COUNT(DISTINCT {})", searchColumnMapper->mapQuoted(UPNP_SEARCH_ID));
-        countSQL = fmt::format(sql_search_container_query_format, param.getContainerID(), countSelect);
-        countSQL += fmt::format(" {} WHERE {}", sql.second, searchSQL);
-    }
+    if (countMatches) {
+        std::string countSQL;
+        if (rootContainer) {
+            // Use faster, non-recursive search for root container
+            countSQL = fmt::format("SELECT COUNT(DISTINCT {}) FROM {} WHERE {}", searchColumnMapper->mapQuoted(UPNP_SEARCH_ID), coreSQL, searchSQL);
+        } else {
+            // Use recursive container search
+            const std::string countSelect = fmt::format("COUNT(DISTINCT {})", searchColumnMapper->mapQuoted(UPNP_SEARCH_ID));
+            countSQL = fmt::format(sql_search_container_query_format, param.getContainerID(), countSelect);
+            countSQL += fmt::format(" {} WHERE {}", sql.second, searchSQL);
+        }
 
-    log_debug("Search count resolves to SQL [\n{}\n]", countSQL);
-    beginTransaction("search");
-    auto sqlResult = select(countSQL);
-    commit("search");
+        log_debug("Search count resolves to SQL [\n{}\n]", countSQL);
+        beginTransaction("search");
+        auto sqlResult = select(countSQL);
+        commit("search");
 
-    auto countRow = sqlResult->nextRow();
-    if (countRow) {
-        param.setTotalMatches(countRow->col_int(0, 0));
+        auto countRow = sqlResult->nextRow();
+        if (countRow) {
+            param.setTotalMatches(countRow->col_int(0, 0));
+        }
     }
 
     std::string addColumns;
     std::string addJoin;
-    // order by code..
-    auto orderByCode = [&]() {
-        SortParser sortParser(searchColumnMapper, playstatusColumnMapper, metaColumnMapper, param.getSortCriteria());
-        auto orderQb = sortParser.parse(addColumns, addJoin);
-        if (orderQb.empty()) {
-            if (sortKeyEnabled)
-                orderQb = searchColumnMapper->mapQuoted(SearchColumn::SortKey);
-            else
-                orderQb = searchColumnMapper->mapQuoted(SearchColumn::DcTitle);
-        }
-        return orderQb;
-    };
-
-    auto orderBy = fmt::format(" ORDER BY {}", orderByCode());
+    SortParser sortParser(searchColumnMapper, playstatusColumnMapper, metaColumnMapper, param.getSortCriteria());
+    const auto defaultColumn = searchColumnMapper->mapQuoted(sortKeyEnabled ? SearchColumn::SortKey : SearchColumn::DcTitle);
+    auto orderBy = fmt::format(" ORDER BY {}", sortParser.parse(addColumns, addJoin, defaultColumn, searchTextOrder));
 
     auto startingIndex = param.getStartingIndex();
     auto requestedCount = param.getRequestedCount();
@@ -1429,7 +1428,7 @@ std::vector<std::shared_ptr<CdsObject>> SQLDatabase::search(SearchParam& param)
 
     log_debug("Search statement resolves to SQL [\n{}\n]", retrievalSQL);
     beginTransaction("search 2");
-    sqlResult = select(retrievalSQL);
+    auto sqlResult = select(retrievalSQL);
     commit("search 2");
 
     std::vector<std::shared_ptr<CdsObject>> result;
@@ -1514,8 +1513,9 @@ std::map<std::string, std::shared_ptr<CdsContainer>> SQLDatabase::getShortcuts()
         "", 0, 0, false, UNUSED_CLIENT_GROUP, true, false);
     std::map<std::string, std::shared_ptr<CdsContainer>> result;
 
-    auto searchResult = this->search(srcParam);
-    log_debug("Shortcut search returned {}", srcParam.getTotalMatches());
+    // All shortcuts are fetched in one page, so there is no need to count them first.
+    auto searchResult = search(srcParam, false);
+    log_debug("Shortcut search returned {}", searchResult.size());
     for (auto&& obj : searchResult) {
         if (obj->isContainer()) {
             auto cont = std::static_pointer_cast<CdsContainer>(obj);
@@ -1817,26 +1817,44 @@ bool SQLDatabase::addContainer(
     return true;
 }
 
+template <typename Column>
+std::shared_ptr<CdsObject> SQLDatabase::createObjectFromColumns(const SQLRow& row)
+{
+    auto entryType = CdsEntryType(std::stoi(getCol(&row, Column::EntryType)));
+    auto obj = CdsObject::createObject(entryType);
+
+    obj->setID(std::stoi(getCol(&row, Column::Id)));
+    obj->setRefID(stoiString(getCol(&row, Column::RefId)));
+    obj->setParentID(std::stoi(getCol(&row, Column::ParentId)));
+    obj->setTitle(getCol(&row, Column::DcTitle));
+    obj->setSortKey(getCol(&row, Column::SortKey));
+    obj->setFlags(std::stoi(getCol(&row, Column::Flags)));
+    obj->setSource(ObjectSource(std::stoi(getCol(&row, Column::Source))));
+    obj->setEntryType(entryType);
+    obj->setMTime(std::chrono::seconds(stoulString(getCol(&row, Column::LastModified))));
+    obj->setUTime(std::chrono::seconds(stoulString(getCol(&row, Column::LastUpdated))));
+    return obj;
+}
+
+bool SQLDatabase::loadObjectResources(const std::shared_ptr<CdsObject>& obj)
+{
+    auto resources = retrieveResourcesForObject(obj->getID());
+    if (resources.empty() && obj->getRefID() != CDS_ID_ROOT)
+        resources = retrieveResourcesForObject(obj->getRefID());
+    if (resources.empty())
+        return false;
+    obj->setResources(std::move(resources));
+    return true;
+}
+
 std::shared_ptr<CdsObject> SQLDatabase::createObjectFromRow(
     const std::string& group,
     const std::unique_ptr<SQLRow>& row)
 {
-    auto entryType = CdsEntryType(std::stoi(getCol(row, BrowseColumn::EntryType)));
+    auto obj = createObjectFromColumns<BrowseColumn>(*row);
+    const auto entryType = obj->getEntryType();
     int objectType = std::stoi(getCol(row, BrowseColumn::ObjectType));
-    auto obj = CdsObject::createObject(entryType);
-
-    // set common properties
-    obj->setID(std::stoi(getCol(row, BrowseColumn::Id)));
-    obj->setRefID(stoiString(getCol(row, BrowseColumn::RefId)));
-    obj->setParentID(std::stoi(getCol(row, BrowseColumn::ParentId)));
-    obj->setTitle(getCol(row, BrowseColumn::DcTitle));
-    obj->setSortKey(getCol(row, BrowseColumn::SortKey));
     obj->setClass(fallbackString(getCol(row, BrowseColumn::UpnpClass), getCol(row, BrowseColumn::RefUpnpClass)));
-    obj->setFlags(std::stoi(getCol(row, BrowseColumn::Flags)));
-    obj->setSource(ObjectSource(std::stoi(getCol(row, BrowseColumn::Source))));
-    obj->setEntryType(entryType);
-    obj->setMTime(std::chrono::seconds(stoulString(getCol(row, BrowseColumn::LastModified))));
-    obj->setUTime(std::chrono::seconds(stoulString(getCol(row, BrowseColumn::LastUpdated))));
 
     // handle metadata
     auto metaData = retrieveMetaDataForObject(obj->getID());
@@ -1853,19 +1871,7 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromRow(
     std::map<std::string, std::string> aux = URLUtils::dictDecode(auxdataStr);
     obj->setAuxData(aux);
 
-    // handle resources
-    bool resourceZeroOk = false;
-    auto resources = retrieveResourcesForObject(obj->getID());
-    if (!resources.empty()) {
-        resourceZeroOk = true;
-        obj->setResources(std::move(resources));
-    } else if (obj->getRefID() != CDS_ID_ROOT) {
-        resources = retrieveResourcesForObject(obj->getRefID());
-        if (!resources.empty()) {
-            resourceZeroOk = true;
-            obj->setResources(std::move(resources));
-        }
-    }
+    const bool resourceZeroOk = loadObjectResources(obj);
 
     obj->setVirtual(entryType == CdsEntryType::VirtualContainer || entryType == CdsEntryType::VirtualItem || entryType == CdsEntryType::ExternalUrl);
 
@@ -1927,40 +1933,17 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromRow(
 
 std::shared_ptr<CdsObject> SQLDatabase::createObjectFromSearchRow(const std::string& group, const std::unique_ptr<SQLRow>& row)
 {
-    auto entryType = CdsEntryType(std::stoi(getCol(row, SearchColumn::EntryType)));
+    auto obj = createObjectFromColumns<SearchColumn>(*row);
+    const auto entryType = obj->getEntryType();
     int objectType = std::stoi(getCol(row, SearchColumn::ObjectType));
-    auto obj = CdsObject::createObject(entryType);
-
-    // set common properties
-    obj->setID(std::stoi(getCol(row, SearchColumn::Id)));
-    obj->setRefID(stoiString(getCol(row, SearchColumn::RefId)));
-
-    obj->setParentID(std::stoi(getCol(row, SearchColumn::ParentId)));
-    obj->setTitle(getCol(row, SearchColumn::DcTitle));
-    obj->setSortKey(getCol(row, SearchColumn::SortKey));
     obj->setClass(getCol(row, SearchColumn::UpnpClass));
-    obj->setFlags(std::stoi(getCol(row, SearchColumn::Flags)));
-    obj->setSource(ObjectSource(std::stoi(getCol(row, SearchColumn::Source))));
-    obj->setEntryType(entryType);
 
     // handle metadata
     auto metaData = retrieveMetaDataForObject(obj->getID());
     if (!metaData.empty())
         obj->setMetaData(std::move(metaData));
 
-    // handle resources
-    bool resourceZeroOk = false;
-    auto resources = retrieveResourcesForObject(obj->getID());
-    if (!resources.empty()) {
-        resourceZeroOk = true;
-        obj->setResources(std::move(resources));
-    } else if (obj->getRefID() != CDS_ID_ROOT) {
-        resources = retrieveResourcesForObject(obj->getRefID());
-        if (!resources.empty()) {
-            resourceZeroOk = true;
-            obj->setResources(std::move(resources));
-        }
-    }
+    const bool resourceZeroOk = loadObjectResources(obj);
 
     obj->setLocation(getCol(row, SearchColumn::Location), entryType);
     if (obj->isItem()) {
@@ -3135,16 +3118,20 @@ int SQLDatabase::_getAutoscanObjectID(int autoscanID)
     return INVALID_OBJECT_ID;
 }
 
+std::string SQLDatabase::flagExpression(ObjectFlag flag, bool enabled) const
+{
+    return fmt::format("({} {} {})", browseColumnMapper->mapQuoted(BrowseColumn::Flags, true), enabled ? "|" : "& ~", CdsObject::getFlag(flag));
+}
+
 void SQLDatabase::_autoscanChangePersistentFlag(int objectID, bool persistent)
 {
     if (objectID == INVALID_OBJECT_ID) {
         log_warning("cannot change autoscan to persistent {} with illegal ID", persistent);
         return;
     }
-    static const auto OBJECT_FLAG_PERSISTENT_CONTAINER = CdsObject::getFlag(ObjectFlag::PersistentContainer);
     auto dict = std::map<BrowseColumn, std::string> {
         { BrowseColumn::Id, quote(objectID) },
-        { BrowseColumn::Flags, fmt::format("({} {}{})", browseColumnMapper->mapQuoted(BrowseColumn::Flags, true), (persistent ? " | " : " & ~"), OBJECT_FLAG_PERSISTENT_CONTAINER) }
+        { BrowseColumn::Flags, flagExpression(ObjectFlag::PersistentContainer, persistent) }
     };
     auto ot = Object2Table(std::move(dict), Operation::Update, browseColumnMapper);
     exec(ot.sqlForUpdate(nullptr));

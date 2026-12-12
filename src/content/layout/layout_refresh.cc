@@ -31,6 +31,8 @@
 #include "database/db_param.h"
 #include "exceptions.h"
 #include "metadata/metadata_enums.h"
+#include "upnp/upnp_common.h"
+#include "util/logger.h"
 
 #include <algorithm>
 #include <limits>
@@ -76,6 +78,8 @@ public:
     void matchChildren(const LayoutGraph& desired,
         int currentParent, int desiredParent, std::vector<std::shared_ptr<CdsObject>>& changes) const;
 
+    std::vector<std::shared_ptr<CdsObject>> matchAlbumSearch(const LayoutGraph& desired) const;
+
     std::string exactKey(int id) const
     {
         const auto& object = at(id);
@@ -86,6 +90,14 @@ private:
     const LayoutObjects& objects;
     std::map<int, std::vector<int>> children;
     std::map<int, std::vector<int>> references;
+
+    static std::shared_ptr<CdsObject> copyForUpdate(const std::shared_ptr<CdsObject>& object)
+    {
+        auto update = CdsObject::createObject(object->getEntryType());
+        object->copyTo(update);
+        update->setUTime(object->getUTime());
+        return update;
+    }
 
     const std::vector<int>& collectReferences(int id)
     {
@@ -106,6 +118,45 @@ private:
         return result;
     }
 };
+
+std::vector<std::shared_ptr<CdsObject>> LayoutRefreshService::LayoutGraph::matchAlbumSearch(const LayoutGraph& desired) const
+{
+    // An unrelated branch may block renames. Require identical paths, classes
+    // and source IDs for every previously or newly searchable album. Directory
+    // views can also be musicAlbum containers but are normally not searchable.
+    std::map<std::string, int> albums;
+    for (const auto& [id, object] : desired.objects) {
+        if (object->isContainer() && object->isSubClass(UPNP_CLASS_MUSIC_ALBUM)
+            && !albums.emplace(desired.exactKey(id), id).second)
+            return {};
+    }
+
+    std::vector<std::shared_ptr<CdsObject>> changes;
+    for (const auto& [id, object] : objects) {
+        if (!object->isContainer() || !object->isSubClass(UPNP_CLASS_MUSIC_ALBUM))
+            continue;
+        const auto album = albums.find(exactKey(id));
+        if (album == albums.end()) {
+            if (object->hasFlag(ObjectFlag::Searchable))
+                return {};
+            continue;
+        }
+        const bool searchable = desired.at(album->second)->hasFlag(ObjectFlag::Searchable);
+        if ((searchable || object->hasFlag(ObjectFlag::Searchable)) && matchKey(id) != desired.matchKey(album->second))
+            return {};
+        albums.erase(album);
+        if (object->hasFlag(ObjectFlag::Searchable) != searchable) {
+            auto update = copyForUpdate(object);
+            update->changeFlag(ObjectFlag::Searchable, searchable);
+            changes.push_back(std::move(update));
+        }
+    }
+    for (const auto& [path, id] : albums) {
+        if (desired.at(id)->hasFlag(ObjectFlag::Searchable))
+            return {};
+    }
+    return changes;
+}
 
 void LayoutRefreshService::LayoutGraph::matchChildren(const LayoutGraph& desired,
     int currentParent, int desiredParent, std::vector<std::shared_ptr<CdsObject>>& changes) const
@@ -128,10 +179,10 @@ void LayoutRefreshService::LayoutGraph::matchChildren(const LayoutGraph& desired
         const bool titleChanged = oldTitle != newTitle;
         const bool isContainer = oldObject->isContainer();
         const bool pathChanged = isContainer && oldObject->getLocation() != newObject->getLocation();
-        if (titleChanged || pathChanged) {
-            auto update = CdsObject::createObject(oldObject->getEntryType());
-            oldObject->copyTo(update);
-            update->setUTime(oldObject->getUTime());
+        const bool searchChanged = isContainer && oldObject->isSubClass(UPNP_CLASS_MUSIC_ALBUM)
+            && oldObject->hasFlag(ObjectFlag::Searchable) != newObject->hasFlag(ObjectFlag::Searchable);
+        if (titleChanged || pathChanged || searchChanged) {
+            auto update = copyForUpdate(oldObject);
             if (titleChanged) {
                 update->setTitle(newTitle);
                 const auto oldSortKey = oldObject->getSortKey();
@@ -144,6 +195,8 @@ void LayoutRefreshService::LayoutGraph::matchChildren(const LayoutGraph& desired
             }
             if (pathChanged)
                 update->setLocation(newObject->getLocation(), oldObject->getEntryType());
+            if (searchChanged)
+                update->changeFlag(ObjectFlag::Searchable, newObject->hasFlag(ObjectFlag::Searchable));
             changes.push_back(std::move(update));
         }
         if (isContainer)
@@ -377,7 +430,15 @@ std::vector<std::shared_ptr<CdsObject>> LayoutRefreshService::planAudioLayoutRef
     std::vector<std::shared_ptr<CdsObject>> changes;
     const LayoutGraph currentGraph(current.objects);
     const LayoutGraph desiredGraph(desired);
-    currentGraph.matchChildren(desiredGraph, CDS_ID_ROOT, CDS_ID_ROOT, changes);
+    try {
+        currentGraph.matchChildren(desiredGraph, CDS_ID_ROOT, CDS_ID_ROOT, changes);
+    } catch (const std::runtime_error& error) {
+        auto albums = currentGraph.matchAlbumSearch(desiredGraph);
+        if (albums.empty())
+            throw;
+        log_warning("Skipping layout renames, updating only verified album search flags: {}", EX(error));
+        return albums;
+    }
     // Check destinations and children that are outside the matched audio layout.
     std::unordered_set<int> renamedPaths;
     for (const auto& object : changes) {

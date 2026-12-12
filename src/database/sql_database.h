@@ -57,10 +57,11 @@ class EnumColumnMapper;
 enum class BrowseColumn;
 enum class MetadataColumn;
 enum class ResourceDataType;
+enum class ObjectFlag;
 enum class ObjectSource;
 enum class Operation;
 
-#define DBVERSION 31
+#define DBVERSION 32
 #define STRING_LIMIT "GRBMAX"
 
 #define INTERNAL_SETTINGS_TABLE "mt_internal_setting"
@@ -206,6 +207,7 @@ protected:
 
     char table_quote_begin { '\0' };
     char table_quote_end { '\0' };
+    std::string searchTextOrder { "{} COLLATE BINARY" };
     std::map<int, unsigned int> hashies;
 
     /// @brief Initial db version with gerbera
@@ -247,6 +249,8 @@ protected:
     virtual std::string getUnreferencedQuery(const std::string& table);
 
 private:
+    std::vector<std::shared_ptr<CdsObject>> search(SearchParam& param, bool countMatches);
+
     std::string sql_browse_columns;
     std::string sql_browse_query;
     std::string sql_search_columns;
@@ -264,6 +268,10 @@ private:
     bool sortKeyEnabled;
     /// @brief Default sort statement applied for all types
     std::string sortDefault;
+
+    template <typename Column>
+    static std::shared_ptr<CdsObject> createObjectFromColumns(const SQLRow& row);
+    bool loadObjectResources(const std::shared_ptr<CdsObject>& obj);
 
     std::shared_ptr<CdsObject> createObjectFromRow(const std::string& group, const std::unique_ptr<SQLRow>& row);
     std::shared_ptr<CdsObject> createObjectFromSearchRow(const std::string& group, const std::unique_ptr<SQLRow>& row);
@@ -297,6 +305,7 @@ private:
     void _removeAutoscanDirectory(int autoscanID);
     int _getAutoscanObjectID(int autoscanID);
     void _autoscanChangePersistentFlag(int objectID, bool persistent);
+    std::string flagExpression(ObjectFlag flag, bool enabled) const;
     static std::shared_ptr<AutoscanDirectory> _fillAutoscanDirectory(const std::unique_ptr<SQLRow>& row);
     std::vector<int> _checkOverlappingAutoscans(const std::shared_ptr<AutoscanDirectory>& adir);
 

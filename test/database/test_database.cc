@@ -29,6 +29,7 @@
 #include "config/result/autoscan.h"
 #include "config/result/box_layout.h"
 #include "database/database.h"
+#include "database/db_param.h"
 #include "database/sql_database.h"
 #include "database/sqlite3/sqlite_database.h"
 #include "exceptions.h"
@@ -49,6 +50,7 @@
 #include "util/url_utils.h"
 #endif
 
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <gtest/gtest.h>
@@ -90,6 +92,7 @@ void DatabaseTestBase::testUpgrade(ConfigVal option)
         EXPECT_EQ(myHash, std::dynamic_pointer_cast<SQLDatabase>(subject)->getHash(version));
         version++;
     }
+    EXPECT_EQ(version, DBVERSION);
 }
 
 class Sqlite3DatabaseTest : public DatabaseTestBase {
@@ -266,6 +269,23 @@ protected:
     bool transactions {};
 };
 
+TEST_F(PlaylistDatabaseTest, SearchPreservesStoredTimestamps)
+{
+    auto file = addFile(1);
+    file->addMetaData(MetadataFields::M_TITLE, file->getTitle());
+    file->setMTime(std::chrono::seconds(123456789));
+    database->updateObject(file, nullptr);
+    const auto stored = database->loadObject(file->getID());
+    ASSERT_EQ(stored->getMTime(), file->getMTime());
+
+    SearchParam param { "0", R"(dc:title = "Track 1")", "", 0, 0, false, "" };
+    const auto matches = database->search(param);
+    ASSERT_EQ(matches.size(), 1U);
+    EXPECT_EQ(matches.front()->getID(), stored->getID());
+    EXPECT_EQ(matches.front()->getMTime(), stored->getMTime());
+    EXPECT_EQ(matches.front()->getUTime(), stored->getUTime());
+}
+
 TEST_F(PlaylistDatabaseTest, RepeatedFilesKeepTheirPositionsAndReferences)
 {
     auto first = addFile(1);
@@ -414,6 +434,22 @@ TEST_P(LayoutTitleUpdateTest, LayoutTitleInsertKeepsMetadataOwners)
     EXPECT_EQ(container->getMetaGroup(MetadataFields::M_TITLE), std::vector<std::string> { "New Box" });
     EXPECT_EQ(album->getMetaGroup(MetadataFields::M_TITLE), std::vector<std::string> { "New Album" });
     EXPECT_EQ(album->getMetaData(MetadataFields::M_GENRE), "Test genre");
+}
+
+TEST_P(LayoutTitleUpdateTest, RefreshAlbumSearchabilityPreservesOtherFlags)
+{
+    const int id = addLayoutAlbum("Album");
+    auto album = database->loadObject(id);
+    const auto flags = album->getFlags();
+    for (bool searchable : { true, false }) {
+        album->changeFlag(ObjectFlag::Searchable, searchable);
+        album->setRestricted(!album->isRestricted());
+        database->updateLayoutTitles({ album });
+        album = database->loadObject(id);
+        EXPECT_EQ(album->hasFlag(ObjectFlag::Searchable), searchable);
+        EXPECT_EQ(album->getFlags() & ~CdsObject::getFlag(ObjectFlag::Searchable), flags & ~CdsObject::getFlag(ObjectFlag::Searchable));
+        EXPECT_EQ(album->getMetaData(MetadataFields::M_TITLE), "Album");
+    }
 }
 
 TEST_P(LayoutTitleUpdateTest, LayoutTitleUpdateRollsBackWhenLaterTitleUpdateFails)
