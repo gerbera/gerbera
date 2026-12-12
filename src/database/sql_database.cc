@@ -1836,14 +1836,14 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromColumns(const SQLRow& ro
     return obj;
 }
 
-bool SQLDatabase::loadObjectResources(CdsObject& obj)
+bool SQLDatabase::loadObjectResources(const std::shared_ptr<CdsObject>& obj)
 {
-    auto resources = retrieveResourcesForObject(obj.getID());
-    if (resources.empty() && obj.getRefID() != CDS_ID_ROOT)
-        resources = retrieveResourcesForObject(obj.getRefID());
+    auto resources = retrieveResourcesForObject(obj->getID());
+    if (resources.empty() && obj->getRefID() != CDS_ID_ROOT)
+        resources = retrieveResourcesForObject(obj->getRefID());
     if (resources.empty())
         return false;
-    obj.setResources(std::move(resources));
+    obj->setResources(std::move(resources));
     return true;
 }
 
@@ -1871,7 +1871,7 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromRow(
     std::map<std::string, std::string> aux = URLUtils::dictDecode(auxdataStr);
     obj->setAuxData(aux);
 
-    const bool resourceZeroOk = loadObjectResources(*obj);
+    const bool resourceZeroOk = loadObjectResources(obj);
 
     obj->setVirtual(entryType == CdsEntryType::VirtualContainer || entryType == CdsEntryType::VirtualItem || entryType == CdsEntryType::ExternalUrl);
 
@@ -1943,7 +1943,7 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromSearchRow(const std::str
     if (!metaData.empty())
         obj->setMetaData(std::move(metaData));
 
-    const bool resourceZeroOk = loadObjectResources(*obj);
+    const bool resourceZeroOk = loadObjectResources(obj);
 
     obj->setLocation(getCol(row, SearchColumn::Location), entryType);
     if (obj->isItem()) {

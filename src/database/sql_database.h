@@ -271,7 +271,7 @@ private:
 
     template <typename Column>
     static std::shared_ptr<CdsObject> createObjectFromColumns(const SQLRow& row);
-    bool loadObjectResources(CdsObject& obj);
+    bool loadObjectResources(const std::shared_ptr<CdsObject>& obj);
 
     std::shared_ptr<CdsObject> createObjectFromRow(const std::string& group, const std::unique_ptr<SQLRow>& row);
     std::shared_ptr<CdsObject> createObjectFromSearchRow(const std::string& group, const std::unique_ptr<SQLRow>& row);
