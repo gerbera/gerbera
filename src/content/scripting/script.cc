@@ -900,7 +900,7 @@ std::shared_ptr<CdsObject> Script::dukObject2cdsObject(const std::shared_ptr<Cds
                 resource = item->getResource(ContentHandler::DEFAULT);
             }
             resource->addAttribute(ResourceAttribute::PROTOCOLINFO, protocolInfo);
-            int size = ScriptNamedProperty(ctx, "size").getIntValue(-1);
+            auto size = static_cast<long long>(ScriptNamedProperty(ctx, "size").getNumberValue(-1));
             if (size > -1) {
                 resource->addAttribute(ResourceAttribute::SIZE, size);
             }

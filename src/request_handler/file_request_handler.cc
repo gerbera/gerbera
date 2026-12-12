@@ -321,7 +321,7 @@ std::string FileRequestHandler::getResourceInfo(
 
         auto resSize = resource->getAttribute(ResourceAttribute::SIZE);
         if (!resSize.empty() && !isFfmpegSubtitle) {
-            UpnpFileInfo_set_FileLength(info, stoiString(resSize));
+            UpnpFileInfo_set_FileLength(info, stoumaxString(resSize));
         } else {
             auto ioHandler = metadataHandler->serveContent(obj, resource);
 
