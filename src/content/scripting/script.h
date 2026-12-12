@@ -100,6 +100,10 @@ public:
     /// @param value of property
     /// @param checkValue write if property value is not equal checkValue
     void setIntProperty(const std::string& name, int value, int checkValue);
+    /// @brief Write property with 64-bit number value to object
+    /// @param name of property
+    /// @param value of property
+    void setNumberProperty(const std::string& name, double value);
     /// @brief Write property with boolean value to object
     /// @param name of property
     /// @param value of property: write 1 if true 0 else
