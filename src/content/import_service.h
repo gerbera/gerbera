@@ -284,7 +284,7 @@ private:
     std::shared_ptr<CdsResource> findMediaArtwork(
         const std::shared_ptr<CdsContainer>& container,
         const std::shared_ptr<CdsObject>& item,
-        ContainerArtHandler& handler);
+        const std::shared_ptr<ContainerArtHandler>& handler);
     /// @brief Use configured container artwork when no media source is offered or matches.
     void assignContainerArtwork(
         const std::shared_ptr<CdsContainer>& container,

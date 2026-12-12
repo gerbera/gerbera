@@ -1201,7 +1201,7 @@ void ImportService::finishScan(
 std::shared_ptr<CdsResource> ImportService::findMediaArtwork(
     const std::shared_ptr<CdsContainer>& container,
     const std::shared_ptr<CdsObject>& item,
-    ContainerArtHandler& handler)
+    const std::shared_ptr<ContainerArtHandler>& handler)
 {
     auto current = container->getResource(ResourcePurpose::Thumbnail);
     std::shared_ptr<CdsObject> previous;
@@ -1241,10 +1241,10 @@ std::shared_ptr<CdsResource> ImportService::findMediaArtwork(
                 const bool parentIsAlbum = !albumName.empty()
                     && (parentName == albumName || (!albumArtist.empty() && parentName == fmt::format("{} - {}", albumArtist, albumName)));
                 if (part > 0 && (parentIsAlbum || toLower(folder.filename().string()) == fmt::format("cd {}", part)))
-                    selected = handler.findPatternArtwork(container, item->getLocation(), albumFolder);
+                    selected = handler->findPatternArtwork(container, item->getLocation(), albumFolder);
             }
             if (!selected)
-                selected = handler.findPatternArtwork(container, item->getLocation());
+                selected = handler->findPatternArtwork(container, item->getLocation());
         } else if (source != ArtworkSource::External) {
             auto candidate = primary;
             auto artwork = candidate->getArtwork(source);
@@ -1270,7 +1270,7 @@ void ImportService::assignContainerArtwork(
     bool doUpdate)
 {
     auto handler = std::static_pointer_cast<ContainerArtHandler>(metadataService->getHandler(ContentHandler::CONTAINERART));
-    auto selected = item ? findMediaArtwork(container, item, *handler) : nullptr;
+    auto selected = item ? findMediaArtwork(container, item, handler) : nullptr;
     if (!selected)
         selected = handler->findThemeArtwork(container);
     const auto current = container->getResource(ResourcePurpose::Thumbnail);
