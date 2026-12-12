@@ -96,8 +96,10 @@ public:
         return object->second;
     }
     std::shared_ptr<CdsObject> findObjectByPath(const fs::path&, const std::string&, DbFileType) override { return source; }
-    std::unique_ptr<ChangedContainers> removeObject(int id, const fs::path&, bool) override
+    std::unique_ptr<ChangedContainers> removeObject(int id, const fs::path& path, bool all) override
     {
+        EXPECT_FALSE(all);
+        EXPECT_EQ(path, source ? source->getLocation() : fs::path {});
         removed.push_back(id);
         objects.erase(id);
         return {};
@@ -110,18 +112,12 @@ public:
         : ContentManager(context, nullptr, nullptr)
     {
     }
-    std::vector<int> removed;
     std::vector<int> played;
     std::string playedGroup;
     void triggerPlayHook(const std::string& group, const std::shared_ptr<CdsObject>& object) override
     {
         played.push_back(object->getID());
         playedGroup = group;
-    }
-    std::vector<int> removeObject(const std::shared_ptr<AutoscanDirectory>&, const std::shared_ptr<CdsObject>& obj, const fs::path&, bool, bool, bool) override
-    {
-        removed.push_back(obj->getID());
-        return {};
     }
 };
 
@@ -169,6 +165,7 @@ TEST_F(PlaylistUpdateTest, LayoutCleanupPreservesPlaylistPositionsAndRemovesStal
     for (int id : { 100, 101, 102, 103 }) {
         auto item = std::make_shared<CdsItem>(CdsEntryType::VirtualItem);
         item->setID(id);
+        item->setLocation("/music/track.wav", CdsEntryType::VirtualItem);
         item->setRefID(1);
         item->setParentID(id == 101 || id == 102 ? 20 : 10);
         item->setTrackNumber(id == 101 ? 1 : 3);
@@ -311,6 +308,7 @@ TEST_F(PlaylistUpdateTest, WritableCloseKeepsMediaAndPlaylistIdentityButDeletion
 {
     auto source = std::make_shared<CdsItem>(CdsEntryType::File);
     source->setID(42);
+    source->setLocation("/fixture/file", CdsEntryType::File);
     database->source = source;
     auto watch = std::make_shared<DirectoryWatch>("/fixture/file", 1, 0);
     auto notify = [&](ImportMode mode, const auto& cls, std::uint32_t mask) {
@@ -328,7 +326,7 @@ TEST_F(PlaylistUpdateTest, WritableCloseKeepsMediaAndPlaylistIdentityButDeletion
             for (auto mask : { IN_CLOSE_WRITE, IN_MOVED_TO }) {
                 SCOPED_TRACE(::testing::Message() << static_cast<int>(mode) << ": " << cls << ", event " << mask);
                 notify(mode, cls, mask);
-                EXPECT_TRUE(content->removed.empty());
+                EXPECT_TRUE(database->removed.empty());
             }
         }
     }
@@ -343,8 +341,8 @@ TEST_F(PlaylistUpdateTest, WritableCloseKeepsMediaAndPlaylistIdentityButDeletion
          }) {
         SCOPED_TRACE(::testing::Message() << static_cast<int>(mode) << ": " << cls << ", event " << eventMask);
         notify(mode, cls, eventMask);
-        ASSERT_EQ(content->removed, (std::vector<int> { 42 }));
-        content->removed.clear();
+        ASSERT_EQ(database->removed, (std::vector<int> { 42 }));
+        database->removed.clear();
     }
 }
 #endif

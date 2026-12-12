@@ -681,10 +681,13 @@ std::vector<int> ContentManager::_removeObject(
     // Removing a file can lead to virtual directories to drop empty and be removed
     // So current container cache must be invalidated
     importService->clearCache();
-    getImportService(adir)->clearCache();
+    if (adir)
+        getImportService(adir)->clearCache();
 
     if (!parentRemoved) {
-        auto changedContainers = database->removeObject(objectID, obj->getLocation(), all);
+        // A virtual reference shares the physical file's location and resources.
+        const bool referenceOnly = !all && obj->getEntryType() == CdsEntryType::VirtualItem;
+        auto changedContainers = database->removeObject(objectID, referenceOnly ? fs::path {} : obj->getLocation(), all);
         if (changedContainers) {
             session_manager->containerChangedUI(changedContainers->ui);
             update_manager->containersChanged(changedContainers->upnp);

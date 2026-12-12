@@ -379,7 +379,29 @@ TEST_P(InotifyImportTest, NestedAutoscanCleanupPreservesParentAndReplacementWatc
     ASSERT_TRUE(drainEvents());
     ASSERT_TRUE(waitForWatches({ source, nested }));
     ASSERT_TRUE(waitForWatches({ track }, std::chrono::seconds(40), false));
-    EXPECT_NE(database->findObjectByPath(track, "", DbFileType::File), nullptr);
+    auto item = database->findObjectByPath(track, "", DbFileType::File);
+    ASSERT_NE(item, nullptr);
+
+    // Each root builds a different directory chain for the same recording.
+    // Switching back must recreate the chain removed by the previous scan.
+    for (const auto& scanRoot : { source, nested, source }) {
+        SCOPED_TRACE(scanRoot.string());
+        auto adir = content->getAutoscanDirectory(scanRoot);
+        ASSERT_NE(adir, nullptr);
+        content->rescanDirectory(adir, item->getParentID(), nested, false, true);
+        ASSERT_TRUE(waitFor([&] { return importsIdle(); }, "Nested layout refresh"));
+        int directories = 0;
+        for (int id : database->getRefObjects(item->getID(), CdsEntryType::VirtualItem)) {
+            auto entry = database->loadObject(id);
+            auto folder = database->loadObject(entry->getParentID());
+            if (folder->getTitle() == nested.filename().string()) {
+                auto parent = database->loadObject(folder->getParentID());
+                EXPECT_EQ(parent->getTitle() == source.filename().string(), scanRoot == source);
+                ++directories;
+            }
+        }
+        EXPECT_EQ(directories, 1);
+    }
 }
 
 TEST_P(InotifyImportTest, ReplacementTypeAndExcludedSymlinkAreReconciled)
