@@ -89,22 +89,27 @@ protected:
         ASSERT_FALSE(sid.empty());
     }
 
-    std::map<std::string, Json::Value> checkMappings(const Mappings& expected) const
+    std::map<std::string, Json::Value> loadSlots(const std::string& root) const
     {
         const auto items = request({ { "req_type", "config_load" } })["values"]["item"];
         std::map<std::string, Json::Value> slots;
         for (const auto& field : items) {
             const auto item = field["item"].asString();
-            if (!startswith(item, path + "[") || startswith(item, path + "[_]"))
+            if (!startswith(item, root + "[") || startswith(item, root + "[_]"))
                 continue;
             constexpr std::string_view separator = "/attribute::";
             const auto attr = item.find(separator);
             if (attr != std::string::npos)
                 slots[item.substr(0, attr)][item.substr(attr + separator.size())] = field;
         }
+        return slots;
+    }
+
+    std::map<std::string, Json::Value> checkMappings(const Mappings& expected) const
+    {
         std::map<std::string, Json::Value> entries;
         Mappings actual;
-        for (const auto& [slot, fields] : slots) {
+        for (const auto& [slot, fields] : loadSlots(path)) {
             const auto key = fields["mimetype"]["value"].asString();
             if (!key.empty()) {
                 EXPECT_TRUE(entries.emplace(key, fields).second) << slot;
@@ -212,6 +217,7 @@ TEST_F(DictionaryConfigUpgrade, RestoresLegacyWritableDirectoriesAtTheirOriginal
     sibling.append_attribute("recursive") = "yes";
     ASSERT_NO_FATAL_FAILURE(openEditor({}));
     database->updateConfigValue(option, rows + "[0]/attribute::name", "/changed", "changed");
+    database->updateConfigValue(option, rows + "[3]/attribute::name", "/a", "manual");
     database->updateConfigValue(option, rows + "[4]/attribute::name", "/extra", "manual");
     stop();
     ASSERT_NO_FATAL_FAILURE(openEditor({}));
@@ -221,19 +227,20 @@ TEST_F(DictionaryConfigUpgrade, RestoresLegacyWritableDirectoriesAtTheirOriginal
     Mappings expected { { "/a", "yes" }, { "/changed", "no" }, { "/extra", "no" } };
     EXPECT_EQ(activeConfig->getDictionaryOption(id), expected);
 
-    std::map<std::string, Json::Value> fields;
-    const auto items = request({ { "req_type", "config_load" } })["values"]["item"];
-    for (const auto& field : items)
-        fields.emplace(field["item"].asString(), field);
-    EXPECT_EQ(fields.at(rows + "[2]/attribute::name")["value"].asString(), "");
-    EXPECT_EQ(fields.at(rows + "[4]/attribute::name")["value"].asString(), "/extra");
-    const auto flag = rows + "[4]/attribute::recursive";
-    save({ { fields.at(flag), "changed", "yes" } });
+    const auto slots = loadSlots(rows);
+    EXPECT_EQ(slots.at(rows + "[1]")["recursive"]["value"].asString(), "yes");
+    EXPECT_EQ(slots.at(rows + "[2]")["name"]["value"].asString(), "");
+    EXPECT_EQ(slots.at(rows + "[3]")["name"]["value"].asString(), "/a");
+    EXPECT_EQ(slots.at(rows + "[3]")["recursive"]["value"].asString(), "no");
+    const auto& extra = slots.at(rows + "[4]");
+    EXPECT_EQ(extra["name"]["value"].asString(), "/extra");
+    save({ { extra["recursive"], "changed", "yes" } });
     expected["/extra"] = "yes";
     EXPECT_EQ(activeConfig->getDictionaryOption(id), expected);
 
     auto setup = context->getDefinition()->findConfigSetup(id);
-    std::map<std::string, std::string> arguments { { "status", "" } };
+    const auto flag = rows + "[4]/attribute::recursive";
+    const Mappings arguments { { "status", "" } };
     std::string value = "no";
     EXPECT_TRUE(setup->updateDetail(flag, value, activeConfig, &arguments));
     expected["/extra"] = "no";

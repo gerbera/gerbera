@@ -55,7 +55,7 @@ private:
 
 public:
     explicit GrbFile(fs::path path);
-    /// Read from a duplicate of an open descriptor. The caller retains its descriptor.
+    /// @brief Read from a duplicate of an open descriptor. The caller retains its descriptor.
     GrbFile(fs::path path, int descriptor);
     ~GrbFile();
 

@@ -166,6 +166,8 @@ add_library(
     src/config/setup/config_setup_tweak.h
     src/config/setup/config_setup_vector.cc
     src/config/setup/config_setup_vector.h
+    src/config/setup/config_setup_writable_directories.cc
+    src/config/setup/config_setup_writable_directories.h
     src/config/setup/setup_util.h
     src/content/autoscan_list.cc
     src/content/autoscan_list.h

@@ -100,11 +100,6 @@ Server::Server(std::shared_ptr<Config> config)
 {
 }
 
-std::shared_ptr<Content> Server::getContent() const
-{
-    return content;
-}
-
 void Server::init(
     const std::shared_ptr<ConfigDefinition>& definition,
     bool offln,

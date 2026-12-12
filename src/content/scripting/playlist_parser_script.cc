@@ -269,7 +269,7 @@ std::vector<int> PlaylistParserScript::processPlaylistObject(
     xmlPlaylist.reset();
     std::vector<int> result;
     try {
-        const auto writableContainer = content->getContext()->getWritablePlaylists()->reconcileContainer(*item);
+        const auto writableContainer = content->getContext()->getWritablePlaylists()->reconcileContainer(item);
         if (xmlPlaylistType != xmlPlaylistTypes.end()) {
             xmlPlaylist = XmlPlaylist::create(xmlPlaylistType->second, [this](const std::string& href, const fs::path& source) {
                 if (currentTask && !currentTask->isValid())

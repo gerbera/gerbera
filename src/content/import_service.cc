@@ -26,7 +26,6 @@
 
 #include "import_service.h" // API
 
-#include "autoscan_setting.h"
 #include "cds/cds_container.h"
 #include "cds/cds_item.h"
 #include "cds/cds_resource.h"
@@ -781,7 +780,7 @@ void ImportService::createItems(
                 auto isChanged = settings.refreshExisting || (settings.changedObject && settings.changedObject->getID() == cdsObj->getID())
                     || stateEntry->getMTime() != cdsObj->getMTime() || cdsObj->getLocation().string() != dirEntry.path().string();
 #ifdef HAVE_JS
-                isChanged = isChanged || context->getWritablePlaylists()->needsLayoutRefresh(*cdsObj);
+                isChanged = isChanged || context->getWritablePlaylists()->needsLayoutRefresh(cdsObj);
 #endif
                 if (autoscanDir && autoscanDir->getForceRescan())
                     isChanged = isChanged || cdsObj->getClass().empty() || cdsObj->getClass() == UPNP_CLASS_ITEM;
@@ -961,7 +960,7 @@ void ImportService::updateSingleItem(
 bool ImportService::fillLayout(
     const std::shared_ptr<StateCache>& stateCache,
     const std::shared_ptr<GenericTask>& task,
-    const fs::path& requiredPlaylist, std::unordered_set<int>* deferredRemovals)
+    const fs::path& requiredPlaylist, DeferredPlaylistRemovals deferredRemovals)
 {
     bool complete = requiredPlaylist.empty();
 #ifdef HAVE_JS
@@ -972,7 +971,7 @@ bool ImportService::fillLayout(
             continue;
         stateEntry->setState(ImportState::Loaded);
         const bool required = contPath == requiredPlaylist;
-        if (fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task, required ? deferredRemovals : nullptr) && required)
+        if (fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task, required ? deferredRemovals : std::nullopt) && required)
             complete = true;
 #ifdef HAVE_JS
         if (stateEntry->getObject()->isMediaItem()) {
@@ -1003,7 +1002,7 @@ bool ImportService::fillSingleLayout(
     std::shared_ptr<CdsObject> object,
     const std::shared_ptr<CdsContainer>& parent,
     const std::shared_ptr<GenericTask>& task,
-    [[maybe_unused]] std::unordered_set<int>* deferredRemovals)
+    [[maybe_unused]] DeferredPlaylistRemovals deferredRemovals)
 {
     std::shared_ptr<CdsObject> cdsObject = state ? state->getObject() : std::move(object);
     log_debug("cds {}, layout {}, autoscanDir {}", !!cdsObject, !!layout, !!autoscanDir);
@@ -1033,7 +1032,7 @@ bool ImportService::fillSingleLayout(
                         for (int id : current)
                             previous.erase(id);
                         if (deferredRemovals) {
-                            *deferredRemovals = std::move(previous);
+                            deferredRemovals->get() = std::move(previous);
                         } else {
                             for (int id : previous)
                                 database->removeObject(id, "", false);
@@ -1513,7 +1512,7 @@ std::pair<int, bool> ImportService::addContainerTree(
             }
 #ifdef HAVE_JS
             if (item->hasFlag(ObjectFlag::PlaylistReference))
-                subTree = context->getWritablePlaylists()->layoutKey(*item, subTree);
+                subTree = context->getWritablePlaylists()->layoutKey(item, subTree);
 #endif
             if (!capture && !containerCache.at(subTree)) {
                 auto cont = database->findObjectByPath(subTree, UNUSED_CLIENT_GROUP, DbFileType::Virtual);

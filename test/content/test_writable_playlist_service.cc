@@ -23,8 +23,9 @@
 #include <algorithm>
 #include <fmt/ranges.h>
 #include <stdexcept>
+#include <string_view>
 
-void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths, const char* recursive)
+void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths, const std::string& recursive)
 {
     stop();
     auto rootNode = document.document_element();
@@ -35,8 +36,8 @@ void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths, const c
     for (const auto& path : paths) {
         auto entry = section.append_child("add-path");
         entry.append_attribute("name") = path.c_str();
-        if (recursive)
-            entry.append_attribute("recursive") = recursive;
+        if (!recursive.empty())
+            entry.append_attribute("recursive") = recursive.c_str();
     }
     start("grb");
 
@@ -44,15 +45,15 @@ void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths, const c
     const auto bytes = httpRequest(serverUrl() + "/upnp" UPNP_DESC_CDS_SCPD_URL);
     if (!scpd.load_string(bytes.c_str()))
         throw std::runtime_error("Invalid ContentDirectory service description");
-    for (const auto* name : { "CreateObject", "CreateReference", "DestroyObject", "X_gerbera.io_ReorderPlaylist", "X_gerbera.io_UpdatePlaylist", "X_gerbera.io_MovePlaylist" }) {
+    for (std::string_view name : { "CreateObject", "CreateReference", "DestroyObject", "X_gerbera.io_ReorderPlaylist", "X_gerbera.io_UpdatePlaylist", "X_gerbera.io_MovePlaylist" }) {
         const auto actions = scpd.document_element().child("actionList");
-        EXPECT_EQ(std::any_of(actions.begin(), actions.end(), [name](auto child) { return child.child_value("name") == std::string(name); }),
+        EXPECT_EQ(std::any_of(actions.begin(), actions.end(), [name](auto child) { return child.child_value("name") == name; }),
             !paths.empty())
             << name;
     }
 }
 
-pugi::xml_document WritablePlaylistTest::action(const char* name, const std::map<std::string, std::string>& params, int fault) const
+pugi::xml_document WritablePlaylistTest::action(const std::string& name, const std::map<std::string, std::string>& params, int fault) const
 {
     pugi::xml_document envelope;
     auto soap = envelope.append_child("s:Envelope");
@@ -94,7 +95,7 @@ std::vector<std::string> WritablePlaylistTest::namedPlaylists(const std::string&
     return containers;
 }
 
-std::string WritablePlaylistTest::create(const std::string& parent, const std::string& title, int fault, const char* objectClass) const
+std::string WritablePlaylistTest::create(const std::string& parent, const std::string& title, int fault, const std::string& objectClass) const
 {
     pugi::xml_document elements;
     auto didl = elements.append_child("DIDL-Lite");
@@ -106,7 +107,7 @@ std::string WritablePlaylistTest::create(const std::string& parent, const std::s
     container.append_attribute("parentID") = parent.c_str();
     container.append_attribute("restricted") = "0";
     container.append_child("dc:title").text() = title.c_str();
-    container.append_child("upnp:class").text() = objectClass;
+    container.append_child("upnp:class").text() = objectClass.c_str();
     const auto response = action("CreateObject", { { "ContainerID", parent }, { "Elements", UpnpXMLBuilder::printXml(didl) } }, fault);
     if (fault)
         return {};
@@ -117,7 +118,7 @@ std::string WritablePlaylistTest::create(const std::string& parent, const std::s
     auto obj = created.document_element().child("container");
     EXPECT_EQ(obj.attribute("id").value(), id);
     EXPECT_EQ(obj.attribute("parentID").value(), parent);
-    EXPECT_STREQ(obj.child_value("upnp:class"), objectClass);
+    EXPECT_EQ(obj.child_value("upnp:class"), objectClass);
     EXPECT_STREQ(obj.child_value("dc:title"), title.c_str());
     EXPECT_FALSE(browse(id).document_element().first_child());
     return id;
@@ -419,11 +420,11 @@ addPlaylistItem = function(title, location, entry, chain, position) {
     EXPECT_NE(order[1], order[2]);
     EXPECT_NE(order[0], order[2]);
     const std::vector<std::string> desired { order[2], order[0], order[1] };
-    auto edit = [&](const char* name, const std::vector<std::string>& expected, const std::vector<std::string>& proposed, int fault = 0) {
+    auto edit = [&](const std::string& name, const std::vector<std::string>& expected, const std::vector<std::string>& proposed, int fault = 0) {
         action(name, { { "ContainerID", playlist }, { "ExpectedOrder", fmt::format("{}", fmt::join(expected, ",")) }, { "NewOrder", fmt::format("{}", fmt::join(proposed, ",")) } }, fault);
     };
-    const auto* reorder = "X_gerbera.io_ReorderPlaylist";
-    const auto* update = "X_gerbera.io_UpdatePlaylist";
+    const std::string reorder = "X_gerbera.io_ReorderPlaylist";
+    const std::string update = "X_gerbera.io_UpdatePlaylist";
     edit(reorder, order, { order[0], order[1] }, 402);
     edit(reorder, order, { order[0], order[1], order[0] }, 402);
     edit(reorder, order, { order[0], order[1], aID }, 402);

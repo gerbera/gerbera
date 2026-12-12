@@ -26,6 +26,7 @@
 #ifndef __IMPORT_SERVICE_H__
 #define __IMPORT_SERVICE_H__
 
+#include "autoscan_setting.h"
 #include "util/grb_fs.h"
 
 #include <functional>
@@ -38,7 +39,6 @@
 enum class ArtworkSource;
 class AutoscanDirectory;
 enum class AutoscanMediaMode;
-class AutoScanSetting;
 class CdsContainer;
 class CdsItem;
 class CdsObject;
@@ -279,7 +279,7 @@ private:
         const std::string& contentType,
         bool reconcileExisting);
     /// @return Whether the requested playlist was parsed, or no playlist was required.
-    bool fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task, const fs::path& requiredPlaylist, std::unordered_set<int>* deferredRemovals);
+    bool fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task, const fs::path& requiredPlaylist, DeferredPlaylistRemovals deferredRemovals);
     void updateFanArt(const std::shared_ptr<StateCache>& stateCache, bool isDir);
     /// @brief Select and store artwork for a container using the configured source order.
     void assignMediaArtwork(
@@ -366,7 +366,7 @@ public:
         std::shared_ptr<CdsObject> object,
         const std::shared_ptr<CdsContainer>& parent,
         const std::shared_ptr<GenericTask>& task,
-        std::unordered_set<int>* deferredRemovals = nullptr);
+        DeferredPlaylistRemovals deferredRemovals = std::nullopt);
 
     /// @brief check whether file is hiddem
     bool isHiddenFile(

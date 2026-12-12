@@ -53,6 +53,9 @@ protected:
     bool doExtend = false;
     std::map<std::string, std::string> defaultEntries;
 
+    /// @brief Last status in the editor's list, applying to the current item.
+    static std::string getItemStatus(const std::map<std::string, std::string>& arguments);
+
     /// @brief Creates a dictionary from an XML nodeset.
     /// @param config manager for registration
     /// @param element starting element of the nodeset.
@@ -133,20 +136,6 @@ public:
         const std::map<std::string, std::string>& optValue);
 
     std::string getCurrentValue() const override;
-};
-
-/// @brief Writable physical directories, retaining the editor slots of the legacy path array.
-class ConfigWritableDirectoriesSetup : public ConfigDictionarySetup {
-public:
-    using ConfigDictionarySetup::ConfigDictionarySetup;
-    // Keep the database key of the original path array.
-    std::string getUniquePath() const override { return xpath; }
-    void makeOption(const pugi::xml_node& root, const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
-    void makeOption(std::string value, const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
-    bool updateDetail(const std::string& item, std::string& value, const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
 };
 
 /// @brief Import mappings whose persisted edits follow their dictionary key across upgrades.

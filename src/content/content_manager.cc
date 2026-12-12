@@ -86,10 +86,12 @@
 #endif
 
 #include <algorithm>
+#include <functional>
 #include <set>
 #include <stdexcept>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 
 ContentManager::ContentManager(const std::shared_ptr<Context>& context,
     const std::shared_ptr<Server>& server, std::shared_ptr<Timer> timer)
@@ -874,7 +876,7 @@ void ContentManager::_rescanDirectory(const std::shared_ptr<AutoscanDirectory>& 
                     // check modification time and update file if changed
                     bool changed = lastModifiedCurrentMax < lwt;
 #ifdef HAVE_JS
-                    changed = changed || context->getWritablePlaylists()->needsLayoutRefresh(*newObject);
+                    changed = changed || context->getWritablePlaylists()->needsLayoutRefresh(newObject);
 #endif
                     if (changed) {
                         if (isMediaOrPlaylistItem(newObject, adir)) {
@@ -1516,7 +1518,7 @@ void ContentManager::addTask(std::shared_ptr<GenericTask> task, bool lowPriority
 }
 
 #ifdef HAVE_JS
-std::shared_ptr<CdsObject> ContentManager::importWritablePlaylist(const fs::path& path, std::unordered_set<int>* deferredRemovals)
+std::shared_ptr<CdsObject> ContentManager::importWritablePlaylist(const fs::path& path, DeferredPlaylistRemovals deferredRemovals)
 {
     AutoScanSetting settings;
     settings.adir = findAutoscanDirectory(path);
@@ -1532,12 +1534,12 @@ std::shared_ptr<CdsObject> ContentManager::importWritablePlaylist(const fs::path
     return playlist;
 }
 
-std::shared_ptr<CdsObject> ContentManager::playlistDirectory(const CdsObject& parent, bool folder) const
+std::shared_ptr<CdsObject> ContentManager::playlistDirectory(const std::shared_ptr<CdsObject>& parent, bool folder) const
 {
     if (shutdownFlag || !layoutEnabled)
         throw std::runtime_error("Playlist import is unavailable");
-    auto root = database->loadObject(parent.getID());
-    if (parent.getLocation() != root->getLocation() || !context->getWritablePlaylists()->isRoot(*root, folder))
+    auto root = database->loadObject(parent->getID());
+    if (parent->getLocation() != root->getLocation() || !context->getWritablePlaylists()->isRoot(root, folder))
         throw std::system_error(std::make_error_code(std::errc::permission_denied), "Restricted playlist directory");
     return root;
 }
@@ -1545,7 +1547,7 @@ std::shared_ptr<CdsObject> ContentManager::playlistDirectory(const CdsObject& pa
 std::shared_ptr<CdsObject> ContentManager::createPlaylist(const std::shared_ptr<CdsObject>& parent, const std::string& title, bool folder)
 {
     const auto lock = std::scoped_lock(playlistImportMutex, nameUpdateMutex);
-    const auto root = playlistDirectory(*parent, folder);
+    const auto root = playlistDirectory(parent, folder);
     const auto catalog = context->getWritablePlaylists();
 
     fs::path created;
@@ -1588,7 +1590,7 @@ std::shared_ptr<CdsObject> ContentManager::writablePlaylist(int containerID) con
 {
     if (shutdownFlag || !layoutEnabled)
         throw std::runtime_error("Playlist import is unavailable");
-    auto playlist = context->getWritablePlaylists()->source(*database->loadObject(containerID));
+    auto playlist = context->getWritablePlaylists()->source(database->loadObject(containerID));
     if (!playlist)
         throw std::system_error(std::make_error_code(std::errc::permission_denied), "Restricted playlist");
     return playlist;
@@ -1682,7 +1684,7 @@ void ContentManager::updatePlaylist(const std::shared_ptr<CdsObject>& parent, co
         if (id == parent->getID())
             continue;
         const auto view = database->loadObject(id);
-        if (!context->getWritablePlaylists()->source(*view))
+        if (!context->getWritablePlaylists()->source(view))
             continue;
         auto other = BrowseParam(view, BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS | BROWSE_TRACK_SORT);
         auto linked = database->browse(other);
@@ -1710,7 +1712,7 @@ void ContentManager::updatePlaylist(const std::shared_ptr<CdsObject>& parent, co
             for (std::size_t i = 0; i < order.size(); ++i)
                 setPosition(order[i], static_cast<int>(i + 1));
             std::unordered_set<int> obsolete;
-            importWritablePlaylist(written, &obsolete);
+            importWritablePlaylist(written, std::ref(obsolete));
             auto imported = database->browse(browse);
             imported.erase(std::remove_if(imported.begin(), imported.end(), [&](const auto& entry) { return obsolete.count(entry->getID()); }), imported.end());
             if (!std::equal(imported.begin(), imported.end(), desired.begin(), desired.end(), [](const auto& entry, int id) { return entry->getID() == id; }))
@@ -1739,7 +1741,7 @@ int ContentManager::movePlaylist(const std::shared_ptr<CdsObject>& parent, const
     const auto lock = std::scoped_lock(playlistImportMutex, nameUpdateMutex);
     const auto playlist = writablePlaylist(parent->getID());
     const auto& path = playlist->getLocation();
-    const auto root = playlistDirectory(*destination);
+    const auto root = playlistDirectory(destination);
     if (root->getID() == playlist->getParentID())
         throw std::invalid_argument("Playlist is already in this directory");
 
@@ -1747,7 +1749,7 @@ int ContentManager::movePlaylist(const std::shared_ptr<CdsObject>& parent, const
     const auto catalog = context->getWritablePlaylists();
     const auto existing = database->findObjectByPath(target, UNUSED_CLIENT_GROUP, DbFileType::File);
     const auto confirmed = existing ? catalog->findContainer(existing->getID()) : nullptr;
-    if (existing ? (!confirmed || confirmed->getID() != replaceID || confirmed->getParentID() != root->getID() || !catalog->source(*confirmed))
+    if (existing ? (!confirmed || confirmed->getID() != replaceID || confirmed->getParentID() != root->getID() || !catalog->source(confirmed))
                  : replaceID != INVALID_OBJECT_ID)
         throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Playlist destination changed");
 

@@ -51,49 +51,49 @@ bool WritablePlaylistCatalog::isEnabled() const
     return !config->getDictionaryOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES).empty();
 }
 
-WritablePlaylistCatalog::DirectoryPermission WritablePlaylistCatalog::directoryPermission(const fs::path& directory, const CdsObject* object) const
+PlaylistDirectoryPermission WritablePlaylistCatalog::directoryPermission(const fs::path& directory, const std::shared_ptr<CdsObject>& object) const
 {
     if (!directory.is_absolute())
-        return DirectoryPermission::None;
-    auto permission = DirectoryPermission::None;
+        return PlaylistDirectoryPermission::None;
+    auto permission = PlaylistDirectoryPermission::None;
     const auto grants = config->getDictionaryOption(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES);
     for (const auto& [path, recursive] : grants) {
         if (path == "*")
             continue;
         const fs::path grant(path);
         if (recursive == "yes" && (grant == directory.root_path() || isSubDir(directory, grant))) {
-            permission = DirectoryPermission::FoldersAndPlaylists;
+            permission = PlaylistDirectoryPermission::FoldersAndPlaylists;
             break;
         }
         if ((directory / "") == (grant / ""))
-            permission = DirectoryPermission::Playlists;
+            permission = PlaylistDirectoryPermission::Playlists;
     }
-    if (permission != DirectoryPermission::FoldersAndPlaylists && grants.count("*") && (!object || isImportedDirectory(*object)))
-        permission = DirectoryPermission::FoldersAndPlaylists;
-    if (permission != DirectoryPermission::None) {
+    if (permission != PlaylistDirectoryPermission::FoldersAndPlaylists && grants.count("*") && (!object || isImportedDirectory(object)))
+        permission = PlaylistDirectoryPermission::FoldersAndPlaylists;
+    if (permission != PlaylistDirectoryPermission::None) {
         std::error_code ec;
         const auto physical = fs::canonical(directory, ec);
         if (ec || (physical / "") != (directory / ""))
-            return DirectoryPermission::None;
+            return PlaylistDirectoryPermission::None;
     }
     return permission;
 }
 
-bool WritablePlaylistCatalog::isRoot(const CdsObject& object, bool folder) const
+bool WritablePlaylistCatalog::isRoot(const std::shared_ptr<CdsObject>& object, bool folder) const
 {
     const auto permission = creationPermission(object);
-    return folder ? permission == DirectoryPermission::FoldersAndPlaylists : permission != DirectoryPermission::None;
+    return folder ? permission == PlaylistDirectoryPermission::FoldersAndPlaylists : permission != PlaylistDirectoryPermission::None;
 }
 
-WritablePlaylistCatalog::DirectoryPermission WritablePlaylistCatalog::creationPermission(const CdsObject& object) const
+PlaylistDirectoryPermission WritablePlaylistCatalog::creationPermission(const std::shared_ptr<CdsObject>& object) const
 {
-    return object.getEntryType() == CdsEntryType::Directory ? directoryPermission(object.getLocation(), &object) : DirectoryPermission::None;
+    return object->getEntryType() == CdsEntryType::Directory ? directoryPermission(object->getLocation(), object) : PlaylistDirectoryPermission::None;
 }
 
-bool WritablePlaylistCatalog::isImportedDirectory(const CdsObject& object) const
+bool WritablePlaylistCatalog::isImportedDirectory(const std::shared_ptr<CdsObject>& object) const
 {
-    const auto& directory = object.getLocation();
-    if (object.getSource() == ObjectSource::User && object.getClass() == UPNP_CLASS_CONTAINER_FOLDER)
+    const auto& directory = object->getLocation();
+    if (object->getSource() == ObjectSource::User && object->getClass() == UPNP_CLASS_CONTAINER_FOLDER)
         return true;
     // PC Directory also contains filesystem ancestors created solely for navigation.
     for (auto mode : {
@@ -109,113 +109,113 @@ bool WritablePlaylistCatalog::isImportedDirectory(const CdsObject& object) const
         }
     }
     std::unordered_set<int> files;
-    database->getObjects(object.getID(), true, files, false, INVALID_OBJECT_ID);
+    database->getObjects(object->getID(), true, files, false, INVALID_OBJECT_ID);
     if (!files.empty())
         return true;
-    for (int ancestor : database->getPathIDs(object.getID())) {
+    for (int ancestor : database->getPathIDs(object->getID())) {
         auto scan = database->getAutoscanDirectory(ancestor);
-        if (scan && (ancestor == object.getID() || scan->getRecursive()))
+        if (scan && (ancestor == object->getID() || scan->getRecursive()))
             return true;
     }
     return false;
 }
 
-bool WritablePlaylistCatalog::isM3u8File(const CdsObject& object)
+bool WritablePlaylistCatalog::isM3u8File(const std::shared_ptr<CdsObject>& object)
 {
-    const auto& path = object.getLocation();
-    return object.getEntryType() == CdsEntryType::File && static_cast<const CdsItem&>(object).getMimeType() == MIME_TYPE_MPEGURL
+    const auto& path = object->getLocation();
+    return object->getEntryType() == CdsEntryType::File && std::static_pointer_cast<CdsItem>(object)->getMimeType() == MIME_TYPE_MPEGURL
         && WritablePlaylist::isPlaylistPath(path.parent_path(), path);
 }
 
 bool WritablePlaylistCatalog::canEditFile(const fs::path& path) const
 {
-    if (directoryPermission(path.parent_path()) == DirectoryPermission::None)
+    if (directoryPermission(path.parent_path()) == PlaylistDirectoryPermission::None)
         return false;
     std::error_code ec;
     return fs::is_regular_file(fs::symlink_status(path, ec)) && fs::hard_link_count(path, ec) == 1;
 }
 
-bool WritablePlaylistCatalog::isLinkedView(const CdsObject& container)
+bool WritablePlaylistCatalog::isLinkedView(const std::shared_ptr<CdsObject>& container)
 {
-    return container.hasFlag(ObjectFlag::PlaylistReference) && container.getRefID() > CDS_ID_ROOT
-        && container.isSubClass(UPNP_CLASS_PLAYLIST_CONTAINER);
+    return container->hasFlag(ObjectFlag::PlaylistReference) && container->getRefID() > CDS_ID_ROOT
+        && container->isSubClass(UPNP_CLASS_PLAYLIST_CONTAINER);
 }
 
-std::string WritablePlaylistCatalog::layoutKey(const CdsObject& container, const std::string& path) const
+std::string WritablePlaylistCatalog::layoutKey(const std::shared_ptr<CdsObject>& container, const std::string& path) const
 {
-    const auto id = container.getRefID();
+    const auto id = container->getRefID();
     if (!isLinkedView(container) || !findContainer(id))
         return path;
     return containerKey(id, path);
 }
 
-std::shared_ptr<CdsObject> WritablePlaylistCatalog::source(const CdsObject& container) const
+std::shared_ptr<CdsObject> WritablePlaylistCatalog::source(const std::shared_ptr<CdsObject>& container) const
 {
     if (!isLinkedView(container))
         return {};
     try {
-        auto file = database->loadObject(container.getRefID());
+        auto file = database->loadObject(container->getRefID());
         const auto key = containerKey(file->getID());
-        if (container.getLocation() != key) {
-            if (!startswith(container.getLocation().string(), key + ":/"))
+        if (container->getLocation() != key) {
+            if (!startswith(container->getLocation().string(), key + ":/"))
                 return {};
             const auto original = findContainer(file->getID());
-            if (!original || !isLinkedView(*original) || original->getRefID() != file->getID()
+            if (!original || !isLinkedView(original) || original->getRefID() != file->getID()
                 || original->getParentID() != file->getParentID())
                 return {};
-        } else if (file->getParentID() != container.getParentID()) {
+        } else if (file->getParentID() != container->getParentID()) {
             return {};
         }
-        return isM3u8File(*file) && canEditFile(file->getLocation()) ? file : nullptr;
+        return isM3u8File(file) && canEditFile(file->getLocation()) ? file : nullptr;
     } catch (const ObjectNotFoundException&) {
         return {};
     }
 }
 
-std::shared_ptr<CdsObject> WritablePlaylistCatalog::occurrenceParent(const CdsObject& item) const
+std::shared_ptr<CdsObject> WritablePlaylistCatalog::occurrenceParent(const std::shared_ptr<CdsObject>& item) const
 {
-    if (item.getEntryType() != CdsEntryType::VirtualItem || item.getRefID() <= CDS_ID_ROOT
-        || item.getMetaData(MetadataFields::M_CONTENT_CLASS) != UPNP_CLASS_PLAYLIST_ITEM)
+    if (item->getEntryType() != CdsEntryType::VirtualItem || item->getRefID() <= CDS_ID_ROOT
+        || item->getMetaData(MetadataFields::M_CONTENT_CLASS) != UPNP_CLASS_PLAYLIST_ITEM)
         return {};
     try {
-        return database->loadObject(item.getParentID());
+        return database->loadObject(item->getParentID());
     } catch (const ObjectNotFoundException&) {
         return {};
     }
 }
 
-std::optional<int> WritablePlaylistCatalog::reconcileContainer(const CdsObject& file) const
+std::optional<int> WritablePlaylistCatalog::reconcileContainer(const std::shared_ptr<CdsObject>& file) const
 {
-    auto existing = findContainer(file.getID());
-    if (!isM3u8File(file) || !canEditFile(file.getLocation())) {
+    auto existing = findContainer(file->getID());
+    if (!isM3u8File(file) || !canEditFile(file->getLocation())) {
         if (existing)
             database->removeObject(existing->getID(), "", false);
         return {};
     }
     // Retain the original view IDs when upgrading a title-based layout. The
     // importer reconciles its children against this file on the same pass.
-    for (const auto& view : legacyViews(file.getID())) {
-        view->setLocation(containerKey(file.getID(), view->getLocation().string()), view->getEntryType());
+    for (const auto& view : legacyViews(file->getID())) {
+        view->setLocation(containerKey(file->getID(), view->getLocation().string()), view->getEntryType());
         database->updateObject(view, nullptr);
     }
-    const auto title = file.getLocation().stem().string();
+    const auto title = file->getLocation().stem().string();
     if (existing) {
-        if (existing->getParentID() != file.getParentID() || existing->getTitle() != title) {
+        if (existing->getParentID() != file->getParentID() || existing->getTitle() != title) {
             existing->setTitle(title);
             existing->setSortKey(title);
-            existing->setParentID(file.getParentID());
+            existing->setParentID(file->getParentID());
             database->updateObject(existing, nullptr);
         }
         return existing->getID();
     }
     auto container = std::make_shared<CdsContainer>(title, UPNP_CLASS_PLAYLIST_CONTAINER);
     container->setVirtual(true);
-    container->setRefID(file.getID());
+    container->setRefID(file->getID());
     container->setFlag(ObjectFlag::PlaylistReference);
     container->setFlag(ObjectFlag::PersistentContainer);
-    container->setMTime(file.getMTime());
+    container->setMTime(file->getMTime());
     int id = INVALID_OBJECT_ID;
-    database->addContainer(file.getParentID(), containerKey(file.getID()), container, &id);
+    database->addContainer(file->getParentID(), containerKey(file->getID()), container, &id);
     return id;
 }
 
@@ -224,18 +224,18 @@ std::vector<std::shared_ptr<CdsObject>> WritablePlaylistCatalog::legacyViews(int
     std::vector<std::shared_ptr<CdsObject>> views;
     for (int id : database->getRefObjects(fileID, CdsEntryType::VirtualContainer)) {
         const auto view = database->loadObject(id);
-        if (view->getLocation().is_absolute() && isLinkedView(*view))
+        if (view->getLocation().is_absolute() && isLinkedView(view))
             views.push_back(view);
     }
     return views;
 }
 
-bool WritablePlaylistCatalog::needsLayoutRefresh(const CdsObject& file) const
+bool WritablePlaylistCatalog::needsLayoutRefresh(const std::shared_ptr<CdsObject>& file) const
 {
     if (!isM3u8File(file))
         return false;
-    const bool writable = canEditFile(file.getLocation());
-    return writable != bool(findContainer(file.getID())) || (writable && !legacyViews(file.getID()).empty());
+    const bool writable = canEditFile(file->getLocation());
+    return writable != bool(findContainer(file->getID())) || (writable && !legacyViews(file->getID()).empty());
 }
 
 std::shared_ptr<CdsObject> WritablePlaylistCatalog::findContainer(int fileID) const

@@ -422,28 +422,28 @@ void UpnpXMLBuilder::renderObject(
 #ifdef HAVE_JS
     if (writablePlaylists->isEnabled()) {
         if (obj->isContainer()) {
-            const auto permission = writablePlaylists->creationPermission(*obj);
-            const bool root = permission != WritablePlaylistCatalog::DirectoryPermission::None;
-            const auto source = root ? obj : writablePlaylists->source(*obj);
+            const auto permission = writablePlaylists->creationPermission(obj);
+            const bool root = permission != PlaylistDirectoryPermission::None;
+            const auto source = root ? obj : writablePlaylists->source(obj);
             if (source && (!quirks || quirks->isVisible(source->getLocation()))) {
                 result.attribute("restricted") = "0";
                 if (root && (allObjProps || std::any_of(filter.begin(), filter.end(), [](const auto& property) {
                         return property == "upnp:createClass" || startswith(property, "upnp:createClass@");
                     }))) {
-                    auto addCreateClass = [&](const char* cls) {
+                    auto addCreateClass = [&](const auto& cls) {
                         auto createClass = result.append_child("upnp:createClass");
                         createClass.append_attribute("includeDerived") = "0";
                         createClass.text().set(cls);
                     };
                     addCreateClass(UPNP_CLASS_PLAYLIST_CONTAINER);
-                    if (permission == WritablePlaylistCatalog::DirectoryPermission::FoldersAndPlaylists)
+                    if (permission == PlaylistDirectoryPermission::FoldersAndPlaylists)
                         addCreateClass(UPNP_CLASS_CONTAINER_FOLDER);
                 }
             }
         } else if (obj->getEntryType() == CdsEntryType::VirtualItem && obj->getRefID() > CDS_ID_ROOT) {
             result.append_attribute("refID") = obj->getRefID();
-            if (const auto container = writablePlaylists->occurrenceParent(*obj)) {
-                const auto source = writablePlaylists->source(*container);
+            if (const auto container = writablePlaylists->occurrenceParent(obj)) {
+                const auto source = writablePlaylists->source(container);
                 if (source && (!quirks || (quirks->isVisible(source->getLocation()) && quirks->isVisible(obj->getLocation()))))
                     result.attribute("restricted") = "0";
             }

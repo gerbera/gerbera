@@ -32,6 +32,12 @@ class CdsObject;
 class Config;
 class Database;
 
+enum class PlaylistDirectoryPermission {
+    None,
+    Playlists,
+    FoldersAndPlaylists,
+};
+
 /// @brief Coordinates writable playlist views with their indexed files and configured directories.
 class WritablePlaylistCatalog {
 public:
@@ -39,29 +45,26 @@ public:
 
     bool isEnabled() const;
     bool canEditFile(const fs::path& path) const;
-    enum class DirectoryPermission { None,
-        Playlists,
-        FoldersAndPlaylists };
-    DirectoryPermission creationPermission(const CdsObject& object) const;
-    bool isRoot(const CdsObject& object, bool folder = false) const;
-    bool needsLayoutRefresh(const CdsObject& file) const;
-    std::optional<int> reconcileContainer(const CdsObject& file) const;
+    PlaylistDirectoryPermission creationPermission(const std::shared_ptr<CdsObject>& object) const;
+    bool isRoot(const std::shared_ptr<CdsObject>& object, bool folder = false) const;
+    bool needsLayoutRefresh(const std::shared_ptr<CdsObject>& file) const;
+    std::optional<int> reconcileContainer(const std::shared_ptr<CdsObject>& file) const;
     /// @brief Keep each writable file's layout views separate even for identical titles.
-    std::string layoutKey(const CdsObject& container, const std::string& path) const;
+    std::string layoutKey(const std::shared_ptr<CdsObject>& container, const std::string& path) const;
     /// @brief Resolve a writable playlist view to its indexed M3U8 file.
-    std::shared_ptr<CdsObject> source(const CdsObject& container) const;
+    std::shared_ptr<CdsObject> source(const std::shared_ptr<CdsObject>& container) const;
     /// @brief Identify the containing playlist of a local media occurrence.
-    std::shared_ptr<CdsObject> occurrenceParent(const CdsObject& item) const;
+    std::shared_ptr<CdsObject> occurrenceParent(const std::shared_ptr<CdsObject>& item) const;
     /// @brief Look up the playlist view linked to a physical file.
     std::shared_ptr<CdsObject> findContainer(int fileID) const;
 
 private:
     static std::string containerKey(int fileID, const std::string& path = {});
-    static bool isM3u8File(const CdsObject& object);
-    static bool isLinkedView(const CdsObject& container);
+    static bool isM3u8File(const std::shared_ptr<CdsObject>& object);
+    static bool isLinkedView(const std::shared_ptr<CdsObject>& container);
     std::vector<std::shared_ptr<CdsObject>> legacyViews(int fileID) const;
-    DirectoryPermission directoryPermission(const fs::path& directory, const CdsObject* object = nullptr) const;
-    bool isImportedDirectory(const CdsObject& object) const;
+    PlaylistDirectoryPermission directoryPermission(const fs::path& directory, const std::shared_ptr<CdsObject>& object = {}) const;
+    bool isImportedDirectory(const std::shared_ptr<CdsObject>& object) const;
 
     std::shared_ptr<Config> config;
     std::shared_ptr<Database> database;

@@ -34,6 +34,7 @@
 
 #include "cont_dir_service.h" // API
 
+#include <utility>
 #include <vector>
 
 #include "action_request.h"
@@ -41,7 +42,7 @@
 #include "cds/cds_item.h"
 #include "config/config.h"
 #include "config/config_val.h"
-#include "content/content_manager.h"
+#include "content/content.h"
 #include "context.h"
 #include "database/database.h"
 #include "database/db_param.h"
@@ -60,22 +61,19 @@
 #include "util/url_utils.h"
 
 #include <charconv>
-#include <initializer_list>
 #include <iterator>
-#include <string_view>
 #include <system_error>
-#include <utility>
 #endif
 
-ContentDirectoryService::ContentDirectoryService(const std::shared_ptr<ContentManager>& content,
-    const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder, UpnpDevice_Handle deviceHandle,
+ContentDirectoryService::ContentDirectoryService(std::shared_ptr<Content> content,
+    std::shared_ptr<UpnpXMLBuilder> xmlBuilder, UpnpDevice_Handle deviceHandle,
     int stringLimit, bool offline)
-    : UpnpService(content->getContext()->getConfig(), xmlBuilder, deviceHandle, UPNP_DESC_CDS_SERVICE_ID, offline)
+    : UpnpService(content->getContext()->getConfig(), std::move(xmlBuilder), deviceHandle, UPNP_DESC_CDS_SERVICE_ID, offline)
     , stringLimit(stringLimit)
-#ifdef HAVE_JS
-    , content(content)
-#endif
     , database(content->getContext()->getDatabase())
+#ifdef HAVE_JS
+    , content(std::move(content))
+#endif
 {
     actionMap = {
         { "Browse", [this](ActionRequest& r) { doBrowse(r); } },
@@ -89,90 +87,78 @@ ContentDirectoryService::ContentDirectoryService(const std::shared_ptr<ContentMa
         { "X_GetFeatureList", [this](ActionRequest& r) { doSamsungFeatureList(r); } },
         { "X_GetObjectIDfromIndex", [this](ActionRequest& r) { doSamsungGetObjectIDfromIndex(r); } },
         { "X_GetIndexfromRID", [this](ActionRequest& r) { doSamsungGetIndexfromRID(r); } },
-    };
 #ifdef HAVE_JS
-    actionMap.emplace("CreateObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Create); });
-    actionMap.emplace("DestroyObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Destroy); });
-    actionMap.emplace("X_gerbera.io_ReorderPlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Reorder); });
-    actionMap.emplace("X_gerbera.io_UpdatePlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Update); });
-    actionMap.emplace("X_gerbera.io_MovePlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Move); });
-    actionMap.emplace("CreateReference", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Append); });
+        { "CreateObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Create); } },
+        { "DestroyObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Destroy); } },
+        { "X_gerbera.io_ReorderPlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Reorder); } },
+        { "X_gerbera.io_UpdatePlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Update); } },
+        { "X_gerbera.io_MovePlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Move); } },
+        { "CreateReference", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Append); } },
 #endif
+    };
     titleSegments = this->config->getArrayOption(ConfigVal::UPNP_SEARCH_ITEM_SEGMENTS);
     resultSeparator = this->config->getOption(ConfigVal::UPNP_SEARCH_SEPARATOR);
     searchableContainers = this->config->getBoolOption(ConfigVal::UPNP_SEARCH_CONTAINER_FLAG);
 }
 
 #ifdef HAVE_JS
-class ContentDirectoryService::PlaylistWriteRequest {
-public:
-    PlaylistWriteRequest(const ActionRequest& request, Database& database, PlaylistAction action)
-        : database(database)
-        , group(request.getQuirks()->getGroup())
-        , document(request.getRequest())
-        , root(document->document_element())
-    {
-        switch (action) {
-        case PlaylistAction::Create:
-            requireArguments({ "ContainerID", "Elements" });
-            break;
-        case PlaylistAction::Append:
-            requireArguments({ "ContainerID", "ObjectID" });
-            break;
-        case PlaylistAction::Move:
-            requireArguments({ "ObjectID", "DestinationID", "ReplaceID" });
-            break;
-        case PlaylistAction::Reorder:
-        case PlaylistAction::Update:
-            requireArguments({ "ContainerID", "ExpectedOrder", "NewOrder" });
-            break;
-        case PlaylistAction::Destroy:
-            requireArguments({ "ObjectID" });
-            break;
-        }
+PlaylistWriteRequest::PlaylistWriteRequest(const ActionRequest& request, std::shared_ptr<Database> database, PlaylistAction action)
+    : database(std::move(database))
+    , group(request.getQuirks()->getGroup())
+    , document(request.getRequest())
+    , root(document->document_element())
+{
+    switch (action) {
+    case PlaylistAction::Create:
+        requireArguments({ "ContainerID", "Elements" });
+        break;
+    case PlaylistAction::Append:
+        requireArguments({ "ContainerID", "ObjectID" });
+        break;
+    case PlaylistAction::Move:
+        requireArguments({ "ObjectID", "DestinationID", "ReplaceID" });
+        break;
+    case PlaylistAction::Reorder:
+    case PlaylistAction::Update:
+        requireArguments({ "ContainerID", "ExpectedOrder", "NewOrder" });
+        break;
+    case PlaylistAction::Destroy:
+        requireArguments({ "ObjectID" });
+        break;
     }
+}
 
-    std::shared_ptr<CdsObject> parent(const char* name = "ContainerID") const
-    {
-        auto object = loadObject(name, UPNP_E_NO_SUCH_CONTAINER);
-        if (!object->isContainer())
-            throw UpnpException(UPNP_E_NO_SUCH_CONTAINER, "No such container");
-        return object;
-    }
+std::shared_ptr<CdsObject> PlaylistWriteRequest::parent(const std::string& name) const
+{
+    auto object = loadObject(name, UPNP_E_NO_SUCH_CONTAINER);
+    if (!object->isContainer())
+        throw UpnpException(UPNP_E_NO_SUCH_CONTAINER, "No such container");
+    return object;
+}
 
-    std::shared_ptr<CdsObject> item() const { return loadObject("ObjectID", UPNP_E_NO_SUCH_ID); }
-    int replacement() const
-    {
-        const std::string_view value = root.child_value("ReplaceID");
-        if (value.empty())
-            return INVALID_OBJECT_ID;
-        const int id = objectID(value);
-        if (id <= CDS_ID_ROOT)
-            throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid replacement playlist ID");
-        return id;
-    }
-    std::pair<std::string, bool> creationMetadata() const;
-    std::vector<int> order(const char* name) const;
+std::shared_ptr<CdsObject> PlaylistWriteRequest::item() const
+{
+    return loadObject("ObjectID", UPNP_E_NO_SUCH_ID);
+}
 
-private:
-    static bool hasSimpleContent(pugi::xml_node node);
-    static int objectID(std::string_view value);
-    void requireArguments(std::initializer_list<const char*> names) const;
-    std::shared_ptr<CdsObject> loadObject(const char* name, int error) const;
+int PlaylistWriteRequest::replacement() const
+{
+    const std::string_view value = root.child_value("ReplaceID");
+    if (value.empty())
+        return INVALID_OBJECT_ID;
+    const int id = objectID(value);
+    if (id <= CDS_ID_ROOT)
+        throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid replacement playlist ID");
+    return id;
+}
 
-    Database& database;
-    std::string group;
-    std::unique_ptr<pugi::xml_document> document;
-    pugi::xml_node root;
-};
-
-bool ContentDirectoryService::PlaylistWriteRequest::hasSimpleContent(pugi::xml_node node)
+bool PlaylistWriteRequest::hasSimpleContent(pugi::xml_node node)
 {
     const auto child = node.first_child();
     return !child || ((child.type() == pugi::node_pcdata || child.type() == pugi::node_cdata) && !child.next_sibling());
 }
 
-std::pair<std::string, bool> ContentDirectoryService::PlaylistWriteRequest::creationMetadata() const
+std::pair<std::string, bool> PlaylistWriteRequest::creationMetadata() const
 {
     const UpnpException badMetadata(UPNP_E_BAD_METADATA, "Bad metadata");
     pugi::xml_document didl;
@@ -182,7 +168,7 @@ std::pair<std::string, bool> ContentDirectoryService::PlaylistWriteRequest::crea
     const auto container = didlRoot.first_child();
     if (!URLUtils::isNamed(didlRoot, "DIDL-Lite", UPNP_XML_DIDL_LITE_NAMESPACE) || didlRoot.next_sibling()
         || !URLUtils::isNamed(container, "container", UPNP_XML_DIDL_LITE_NAMESPACE) || container.next_sibling()
-        || !container.attribute("id") || *container.attribute("id").value() || std::string_view(root.child_value("ContainerID")) != container.attribute("parentID").value())
+        || !container.attribute("id") || !std::string_view(container.attribute("id").value()).empty() || std::string_view(root.child_value("ContainerID")) != container.attribute("parentID").value())
         throw badMetadata;
     const std::string_view restricted = container.attribute("restricted").value();
     if (restricted != "0" && restricted != "false")
@@ -211,12 +197,12 @@ std::pair<std::string, bool> ContentDirectoryService::PlaylistWriteRequest::crea
             throw badMetadata;
     }
     const std::string_view cls = objectClass.child_value();
-    if (!title || !*title.child_value() || (cls != UPNP_CLASS_PLAYLIST_CONTAINER && cls != UPNP_CLASS_CONTAINER_FOLDER))
+    if (!title || std::string_view(title.child_value()).empty() || (cls != UPNP_CLASS_PLAYLIST_CONTAINER && cls != UPNP_CLASS_CONTAINER_FOLDER))
         throw badMetadata;
     return { title.child_value(), cls == UPNP_CLASS_CONTAINER_FOLDER };
 }
 
-int ContentDirectoryService::PlaylistWriteRequest::objectID(std::string_view value)
+int PlaylistWriteRequest::objectID(std::string_view value)
 {
     int id = INVALID_OBJECT_ID;
     const auto end = value.data() + value.size();
@@ -224,9 +210,9 @@ int ContentDirectoryService::PlaylistWriteRequest::objectID(std::string_view val
     return parsed.ec == std::errc() && parsed.ptr == end && id >= CDS_ID_ROOT ? id : INVALID_OBJECT_ID;
 }
 
-std::vector<int> ContentDirectoryService::PlaylistWriteRequest::order(const char* name) const
+std::vector<int> PlaylistWriteRequest::order(const std::string& name) const
 {
-    std::string_view value = root.child_value(name);
+    std::string_view value = root.child_value(name.c_str());
     std::vector<int> order;
     if (value.empty())
         return order;
@@ -242,24 +228,24 @@ std::vector<int> ContentDirectoryService::PlaylistWriteRequest::order(const char
     }
 }
 
-std::shared_ptr<CdsObject> ContentDirectoryService::PlaylistWriteRequest::loadObject(const char* name, int error) const
+std::shared_ptr<CdsObject> PlaylistWriteRequest::loadObject(const std::string& name, int error) const
 {
-    const int id = objectID(root.child_value(name));
+    const int id = objectID(root.child_value(name.c_str()));
     if (id >= CDS_ID_ROOT) {
         try {
-            return database.loadObject(id, group);
+            return database->loadObject(id, group);
         } catch (const ObjectNotFoundException&) {
         }
     }
     throw UpnpException(error, error == UPNP_E_NO_SUCH_CONTAINER ? "No such container" : "No such object");
 }
 
-void ContentDirectoryService::PlaylistWriteRequest::requireArguments(std::initializer_list<const char*> names) const
+void PlaylistWriteRequest::requireArguments(std::initializer_list<std::string> names) const
 {
     if (static_cast<std::size_t>(std::distance(root.begin(), root.end())) != names.size())
         throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid arguments");
-    for (const auto* name : names) {
-        const auto node = root.child(name);
+    for (const auto& name : names) {
+        const auto node = root.child(name.c_str());
         if (!node || !hasSimpleContent(node))
             throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid arguments");
     }
@@ -272,7 +258,7 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
     if (!catalog->isEnabled() || !quirks->isAllowed())
         throw UpnpException(UPNP_SOAP_E_INVALID_ACTION, "Invalid Action");
 
-    const PlaylistWriteRequest args(request, *database, action);
+    const PlaylistWriteRequest args(request, database, action);
     const auto invalid = action == PlaylistAction::Create ? UpnpException(UPNP_E_BAD_METADATA, "Bad metadata")
         : action == PlaylistAction::Append                ? UpnpException(UPNP_E_NO_SUCH_ID, "Invalid reference item")
                                                           : UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid playlist order");
@@ -286,13 +272,13 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
     bool editingEntries = action == PlaylistAction::Reorder || action == PlaylistAction::Update;
     try {
         const auto target = objectTarget ? args.item() : args.parent();
-        const auto occurrenceParent = action == PlaylistAction::Destroy ? catalog->occurrenceParent(*target) : nullptr;
+        const auto occurrenceParent = action == PlaylistAction::Destroy ? catalog->occurrenceParent(target) : nullptr;
         const auto& parent = occurrenceParent ? occurrenceParent : target;
         if (action == PlaylistAction::Create) {
             if (!quirks->isVisible(parent->getLocation()))
                 throw restricted;
             const auto [title, folder] = args.creationMetadata();
-            if (!catalog->isRoot(*parent, folder))
+            if (!catalog->isRoot(parent, folder))
                 throw restricted;
             const auto path = folder ? WritablePlaylist::folderPathForTitle(parent->getLocation(), title) : WritablePlaylist::pathForTitle(parent->getLocation(), title);
             if (!quirks->isVisible(path))
@@ -302,7 +288,7 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
             result.append_child("ObjectID").text().set(created->getID());
             result.append_child("Result").text().set(xmlBuilder->renderDidl({ created }, { "*" }, stringLimit, quirks).c_str());
         } else {
-            const auto playlist = catalog->source(*parent);
+            const auto playlist = catalog->source(parent);
             if (!playlist || !quirks->isVisible(playlist->getLocation()))
                 throw restricted;
             if (action == PlaylistAction::Append) {
@@ -312,7 +298,7 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
                 result.append_child("NewID").text().set(content->appendPlaylistReference(parent, item));
             } else if (action == PlaylistAction::Move) {
                 const auto destination = args.parent("DestinationID");
-                if (!catalog->isRoot(*destination) || !quirks->isVisible(destination->getLocation())
+                if (!catalog->isRoot(destination) || !quirks->isVisible(destination->getLocation())
                     || !quirks->isVisible(destination->getLocation() / playlist->getLocation().filename()))
                     throw restricted;
                 result.append_child("NewID").text().set(content->movePlaylist(parent, destination, args.replacement()));
