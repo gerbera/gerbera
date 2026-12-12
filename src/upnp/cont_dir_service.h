@@ -40,49 +40,12 @@
 #include <string>
 #include <vector>
 
-#ifdef HAVE_JS
-#include <initializer_list>
-#include <pugixml.hpp>
-#include <string_view>
-#include <utility>
-#endif
-
 class CdsObject;
 class Content;
 class Database;
 
 #ifdef HAVE_JS
-enum class PlaylistAction {
-    Create,
-    Append,
-    Reorder,
-    Update,
-    Move,
-    Destroy,
-};
-
-/// @brief Parse and validate the arguments of a playlist write action.
-class PlaylistWriteRequest {
-public:
-    PlaylistWriteRequest(const ActionRequest& request, std::shared_ptr<Database> database, PlaylistAction action);
-
-    std::shared_ptr<CdsObject> parent(const std::string& name = "ContainerID") const;
-    std::shared_ptr<CdsObject> item() const;
-    int replacement() const;
-    std::pair<std::string, bool> creationMetadata() const;
-    std::vector<int> order(const std::string& name) const;
-
-private:
-    static bool hasSimpleContent(pugi::xml_node node);
-    static int objectID(std::string_view value);
-    void requireArguments(std::initializer_list<std::string> names) const;
-    std::shared_ptr<CdsObject> loadObject(const std::string& name, int error) const;
-
-    std::shared_ptr<Database> database;
-    std::string group;
-    std::unique_ptr<pugi::xml_document> document;
-    pugi::xml_node root;
-};
+enum class PlaylistAction;
 #endif
 
 /// @brief This class is responsible for the UPnP Content Directory Service operations.

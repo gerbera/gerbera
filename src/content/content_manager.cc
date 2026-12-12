@@ -222,6 +222,9 @@ void ContentManager::run()
             }
         }
     }
+#ifdef HAVE_JS
+    context->getWritablePlaylists()->setAutoscanList(autoscanList);
+#endif
 #ifdef HAVE_INOTIFY
     // Start INotify thread
     as_inotify->run();

@@ -139,6 +139,56 @@ std::string WritablePlaylistTest::append(const std::string& parent, const std::s
     return id;
 }
 
+void WritablePlaylistTest::expectDirectoryScope(const std::string& id, bool allowed, bool folders) const
+{
+    SCOPED_TRACE(id);
+    auto result = browse(id, true);
+    auto folder = result.document_element().child("container");
+    ASSERT_TRUE(folder);
+    EXPECT_EQ(folder.attribute("restricted").as_bool(), !allowed);
+    std::vector<std::string> classes;
+    for (auto node : folder.children("upnp:createClass")) {
+        EXPECT_STREQ(node.attribute("includeDerived").value(), "0");
+        classes.emplace_back(node.child_value());
+    }
+    std::vector<std::string> expected;
+    if (allowed) {
+        expected.emplace_back(UPNP_CLASS_PLAYLIST_CONTAINER);
+        if (folders)
+            expected.emplace_back(UPNP_CLASS_CONTAINER_FOLDER);
+    }
+    EXPECT_EQ(classes, expected);
+}
+
+TEST_F(WritablePlaylistTest, WildcardFollowsLiveAutoscanDirectories)
+{
+    const auto extra = root / "src-other";
+    const auto child = extra / "empty";
+    fs::create_directories(child);
+    startWith({ "*" });
+    ASSERT_TRUE(waitFor([&] { return importsIdle(); }, "initial scan"));
+    const auto childID = std::to_string(content->ensurePathExistence(child));
+    const auto id = content->ensurePathExistence(extra);
+    const auto parentID = std::to_string(id);
+    expectDirectoryScope(parentID, false);
+    for (bool recursive : { false, true }) {
+        SCOPED_TRACE(recursive);
+        auto scan = std::make_shared<AutoscanDirectory>(extra, AutoscanScanMode::Manual, recursive, false);
+        scan->setObjectID(id);
+        content->setAutoscanDirectory(scan);
+        expectDirectoryScope(parentID, true);
+        expectDirectoryScope(childID, recursive);
+        if (!recursive)
+            create(childID, "Blocked", 713);
+        content->removeAutoscanDirectory(scan);
+        expectDirectoryScope(parentID, false);
+        expectDirectoryScope(childID, false);
+    }
+    create(parentID, "Blocked", 713);
+    EXPECT_FALSE(fs::exists(extra / "Blocked.m3u8"));
+    EXPECT_FALSE(fs::exists(child / "Blocked.m3u8"));
+}
+
 TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
 {
     const auto audio = source / "playlists-other";
@@ -165,30 +215,13 @@ TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
     const auto sub = objectID(nested);
     const auto scanRoot = database->findObjectByPath(source, "");
     ASSERT_TRUE(scanRoot);
+    const auto scanID = std::to_string(scanRoot->getID());
     const auto ancestor = std::to_string(scanRoot->getParentID());
     const auto trackA = objectID(a);
     const auto trackB = objectID(b);
     auto scope = [&](const std::vector<std::string>& writable, bool folders = false) {
-        for (const auto& id : { music, parent, sub, ancestor }) {
-            SCOPED_TRACE(id);
-            auto result = browse(id, true);
-            auto folder = result.document_element().child("container");
-            ASSERT_TRUE(folder);
-            const bool allowed = std::find(writable.begin(), writable.end(), id) != writable.end();
-            EXPECT_EQ(folder.attribute("restricted").as_bool(), !allowed);
-            std::vector<std::string> classes;
-            for (auto node : folder.children("upnp:createClass")) {
-                EXPECT_STREQ(node.attribute("includeDerived").value(), "0");
-                classes.emplace_back(node.child_value());
-            }
-            std::vector<std::string> expected;
-            if (allowed) {
-                expected.emplace_back(UPNP_CLASS_PLAYLIST_CONTAINER);
-                if (folders)
-                    expected.emplace_back(UPNP_CLASS_CONTAINER_FOLDER);
-            }
-            EXPECT_EQ(classes, expected);
-        }
+        for (const auto& id : { music, parent, sub, scanID, ancestor })
+            expectDirectoryScope(id, std::find(writable.begin(), writable.end(), id) != writable.end(), folders);
     };
     const std::string title = "Grüße & Mix";
     const auto path = lists / (title + ".m3u8");
@@ -240,7 +273,7 @@ TEST_F(WritablePlaylistTest, ChangesWriteScopeAndKeepsReferencesAcrossRestarts)
     EXPECT_EQ(readBytes(audio / path.filename()), "#EXTM3U\nb.wav\n");
 
     startWith({ "*" });
-    scope({ parent, music, sub }, true);
+    scope({ parent, music, sub, scanID }, true);
     create(ancestor, title, 713);
     EXPECT_FALSE(fs::exists(root / path.filename()));
     create(sub, title);

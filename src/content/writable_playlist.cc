@@ -20,6 +20,7 @@
 
 #include "writable_playlist.h" // API
 
+#include "open_playlist.h"
 #include "util/tools.h"
 
 #include <cctype>
@@ -34,194 +35,12 @@
 #include <utility>
 
 namespace {
-// Traversing an ancestor requires search permission, even when it cannot be listed.
-#if defined(O_SEARCH)
-constexpr int directoryAccess = O_SEARCH;
-#elif defined(O_PATH)
-constexpr int directoryAccess = O_PATH;
-#else
-constexpr int directoryAccess = O_RDONLY;
-#endif
-constexpr int directoryFlags = directoryAccess | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
 std::mutex playlistMutex;
-
-class Descriptor {
-public:
-    explicit Descriptor(int fd)
-        : fd(fd)
-    {
-        if (fd < 0)
-            throw std::system_error(errno, std::generic_category(), "Open writable playlist path");
-    }
-
-    explicit Descriptor(const fs::path& directory)
-        : Descriptor(::open("/", directoryFlags))
-    {
-        // Anchor each component to its opened parent so a symlink cannot redirect the write.
-        for (const auto& component : directory.relative_path()) {
-            if (component.empty() || component == ".")
-                continue;
-            if (component == ".." || component.native().find('\0') != std::string::npos)
-                throw std::system_error(std::make_error_code(std::errc::permission_denied), "Invalid playlist directory");
-            Descriptor child(::openat(fd, component.c_str(), directoryFlags));
-            std::swap(fd, child.fd);
-        }
-    }
-
-    ~Descriptor()
-    {
-        ::close(fd);
-    }
-    Descriptor(const Descriptor&) = delete;
-    Descriptor& operator=(const Descriptor&) = delete;
-
-    int fd;
-};
 
 bool validLine(const std::string& text)
 {
     return !text.empty() && text.find_first_of("\r\n\0", 0, 3) == std::string::npos && isUtf8(text);
 }
-
-[[noreturn]] void playlistChanged()
-{
-    throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Playlist changed; browse it again");
-}
-
-/// @brief Hold the directory and checked playlist open throughout a ContentDirectory mutation.
-class OpenPlaylist {
-public:
-    OpenPlaylist(const fs::path& playlist, int flags)
-        : path(playlist)
-        , parent(playlist.parent_path())
-        , name(playlist.filename())
-        , file(::openat(parent.fd, name.c_str(), flags | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0666))
-        , created(flags & O_EXCL)
-    {
-        if (::fstat(file.fd, &original) < 0)
-            throw std::system_error(errno, std::generic_category(), "Stat writable playlist");
-        if (!S_ISREG(original.st_mode) || original.st_nlink != 1)
-            throw std::system_error(std::make_error_code(std::errc::permission_denied), "Expected a regular playlist file with a single link");
-    }
-
-    bool matches(off_t size, int directory) const
-    {
-        struct stat current { };
-        return ::fstatat(directory, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0
-            && current.st_dev == original.st_dev && current.st_ino == original.st_ino
-            && current.st_nlink == 1 && current.st_size == size;
-    }
-
-    bool matches(off_t size) const { return matches(size, parent.fd); }
-
-    bool sameFile(const OpenPlaylist& other) const
-    {
-        return original.st_dev == other.original.st_dev && original.st_ino == other.original.st_ino;
-    }
-
-    std::string read(std::size_t size) const
-    {
-        std::string data(size, '\0');
-        std::size_t offset = 0;
-        while (offset < data.size()) {
-            auto n = ::pread(file.fd, data.data() + offset, data.size() - offset, offset);
-            if (n < 0 && errno == EINTR)
-                continue;
-            if (n < 0)
-                throw std::system_error(errno, std::generic_category(), "Read playlist");
-            if (!n)
-                throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Playlist shortened during read");
-            offset += n;
-        }
-        return data;
-    }
-
-    bool matches(const std::string& data) const
-    {
-        return matches(static_cast<off_t>(data.size())) && read(data.size()) == data;
-    }
-
-    void verify(const std::string& data) const
-    {
-        // The importer reopens the path, so also check that its ancestors still lead to this file.
-        if (!matches(static_cast<off_t>(data.size()), Descriptor(path.parent_path()).fd) || !matches(data))
-            playlistChanged();
-    }
-
-    void remove() const
-    {
-        if (::unlinkat(parent.fd, name.c_str(), 0) < 0)
-            throw std::system_error(errno, std::generic_category(), "Remove writable playlist");
-    }
-
-    int fd() const { return file.fd; }
-    off_t size() const { return original.st_size; }
-
-    void rewrite(const std::string& before, const std::string& revised,
-        const WritablePlaylist::OnWrite& onWrite, const std::function<void()>& commit = {}) const
-    {
-        std::size_t written = 0;
-        auto length = size();
-        try {
-            verify(before);
-            if (before != revised)
-                overwrite(before, revised, written, length);
-            verify(revised);
-            if (onWrite)
-                onWrite(path);
-            verify(revised);
-            if (commit)
-                commit();
-        } catch (...) {
-            // A failed write may have replaced only a prefix, or already truncated the file.
-            if (created || written || length != size()) {
-                auto partial = before.substr(0, length);
-                partial.replace(0, written, revised, 0, written);
-                if (matches(partial)) {
-                    if (created) {
-                        remove();
-                    } else {
-                        std::size_t restored = 0;
-                        overwrite(partial, before, restored, length);
-                    }
-                }
-            }
-            throw;
-        }
-    }
-
-private:
-    /// @brief Track completed bytes so a short write can be undone without overwriting an outside edit.
-    void overwrite(const std::string& before, const std::string& bytes, std::size_t& completed, off_t& length) const
-    {
-        while (completed < bytes.size()) {
-            auto n = ::pwrite(file.fd, bytes.data() + completed, bytes.size() - completed, completed);
-            if (n < 0 && errno == EINTR)
-                continue;
-            if (n <= 0)
-                throw std::system_error(n < 0 ? errno : EIO, std::generic_category(), "Write playlist entries");
-            completed += n;
-        }
-        const auto newSize = static_cast<off_t>(bytes.size());
-        if (newSize < length) {
-            // Validate the untouched suffix before discarding it, including any external append.
-            if (!matches(bytes + before.substr(bytes.size())))
-                playlistChanged();
-            if (::ftruncate(file.fd, newSize) < 0)
-                throw std::system_error(errno, std::generic_category(), "Resize playlist");
-            length = newSize;
-        }
-        if (::fsync(file.fd) < 0)
-            throw std::system_error(errno, std::generic_category(), "Flush playlist entries");
-    }
-
-    fs::path path;
-    Descriptor parent;
-    fs::path name;
-    Descriptor file;
-    bool created;
-    struct stat original { };
-};
 
 [[noreturn]] void unsupportedPlaylist()
 {
@@ -309,14 +128,14 @@ void WritablePlaylist::createFolder(const fs::path& path, const OnWrite& onWrite
     const auto name = path.filename();
     folderPathForTitle(directory, name.string());
     const std::lock_guard lock(playlistMutex);
-    Descriptor parent(directory);
+    PlaylistDescriptor parent(directory);
     if (::mkdirat(parent.fd, name.c_str(), 0777) < 0)
         throw std::system_error(errno, std::generic_category(), "Create playlist directory");
     struct stat created { };
     if (::fstatat(parent.fd, name.c_str(), &created, AT_SYMLINK_NOFOLLOW) < 0)
         throw std::system_error(errno, std::generic_category(), "Stat new playlist directory");
     if (!S_ISDIR(created.st_mode))
-        playlistChanged();
+        OpenPlaylist::changed();
     auto matches = [&](int fd) {
         struct stat current { };
         return ::fstatat(fd, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0
@@ -324,13 +143,13 @@ void WritablePlaylist::createFolder(const fs::path& path, const OnWrite& onWrite
     };
     try {
         // Pin the inode until indexing and path verification have finished.
-        Descriptor child(::openat(parent.fd, name.c_str(), directoryFlags));
-        if (!matches(Descriptor(directory).fd))
-            playlistChanged();
+        PlaylistDescriptor child(parent.fd, name);
+        if (!matches(PlaylistDescriptor(directory).fd))
+            OpenPlaylist::changed();
         if (onWrite)
             onWrite(path);
-        if (!matches(Descriptor(directory).fd))
-            playlistChanged();
+        if (!matches(PlaylistDescriptor(directory).fd))
+            OpenPlaylist::changed();
     } catch (...) {
         if (matches(parent.fd) && ::unlinkat(parent.fd, name.c_str(), AT_REMOVEDIR) < 0 && errno != ENOENT)
             throw std::system_error(errno, std::generic_category(), "Restore playlist directory after import failure");
@@ -394,10 +213,10 @@ std::string WritablePlaylist::editedEntries(const std::string& data,
             header = false;
             const auto idx = entries.size();
             if (idx >= expected.size())
-                playlistChanged();
+                OpenPlaylist::changed();
             const auto path = fs::path(line);
             if (path != expected[idx] && (directory / path).lexically_normal() != expected[idx])
-                playlistChanged();
+                OpenPlaylist::changed();
             if (!destination.empty() && path.is_relative() && directory != destination.parent_path()) {
                 result.append(bytes.substr(copied, pos - copied)).append(relativeEntry(expected[idx], destination));
                 copied = textEnd;
@@ -410,7 +229,7 @@ std::string WritablePlaylist::editedEntries(const std::string& data,
         pos = next;
     }
     if (entries.size() != expected.size())
-        playlistChanged();
+        OpenPlaylist::changed();
 
     if (!destination.empty()) {
         result.append(bytes.substr(copied));

@@ -25,13 +25,14 @@
 #include "cds/cds_item.h"
 #include "config/config.h"
 #include "config/config_val.h"
-#include "config/result/autoscan.h"
+#include "content/autoscan_list.h"
 #include "content/writable_playlist.h"
 #include "database/database.h"
 #include "exceptions.h"
 #include "util/tools.h"
 
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 
 // Virtual layout paths begin with '/'. This key follows the source when it is renamed.
@@ -92,32 +93,14 @@ PlaylistDirectoryPermission WritablePlaylistCatalog::creationPermission(const st
 
 bool WritablePlaylistCatalog::isImportedDirectory(const std::shared_ptr<CdsObject>& object) const
 {
-    const auto& directory = object->getLocation();
     if (object->getSource() == ObjectSource::User && object->getClass() == UPNP_CLASS_CONTAINER_FOLDER)
         return true;
-    // PC Directory also contains filesystem ancestors created solely for navigation.
-    for (auto mode : {
-             ConfigVal::IMPORT_AUTOSCAN_MANUAL_LIST,
-             ConfigVal::IMPORT_AUTOSCAN_TIMED_LIST,
-#ifdef HAVE_INOTIFY
-             ConfigVal::IMPORT_AUTOSCAN_INOTIFY_LIST,
-#endif
-         }) {
-        for (const auto& scan : config->getAutoscanListOption(mode)) {
-            if (directory == scan->getLocation() || (scan->getRecursive() && isSubDir(directory, scan->getLocation())))
-                return true;
-        }
-    }
+    if (auto scans = autoscanList.lock(); scans && scans->getKey(object->getLocation(), true))
+        return true;
+    // Manual imports can contain files outside any scan. Exclude navigation-only ancestors.
     std::unordered_set<int> files;
     database->getObjects(object->getID(), true, files, false, INVALID_OBJECT_ID);
-    if (!files.empty())
-        return true;
-    for (int ancestor : database->getPathIDs(object->getID())) {
-        auto scan = database->getAutoscanDirectory(ancestor);
-        if (scan && (ancestor == object->getID() || scan->getRecursive()))
-            return true;
-    }
-    return false;
+    return !files.empty();
 }
 
 bool WritablePlaylistCatalog::isM3u8File(const std::shared_ptr<CdsObject>& object)

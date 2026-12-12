@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 
+class AutoscanList;
 class CdsObject;
 class Config;
 class Database;
@@ -42,6 +43,9 @@ enum class PlaylistDirectoryPermission {
 class WritablePlaylistCatalog {
 public:
     WritablePlaylistCatalog(std::shared_ptr<Config> config, std::shared_ptr<Database> database);
+
+    /// @brief Observe the live scan roots owned by ContentManager.
+    void setAutoscanList(const std::shared_ptr<AutoscanList>& list) { autoscanList = list; }
 
     bool isEnabled() const;
     bool canEditFile(const fs::path& path) const;
@@ -68,6 +72,7 @@ private:
 
     std::shared_ptr<Config> config;
     std::shared_ptr<Database> database;
+    std::weak_ptr<const AutoscanList> autoscanList;
 };
 
 #endif

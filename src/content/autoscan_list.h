@@ -43,7 +43,8 @@ class AutoscanInotify;
 
 class AutoscanList : public EditHelperAutoscanDirectory {
 public:
-    std::shared_ptr<AutoscanDirectory> getKey(const fs::path& location) const;
+    /// @brief Find an exact scan root, optionally accepting recursive ancestors.
+    std::shared_ptr<AutoscanDirectory> getKey(const fs::path& location, bool includeRecursive = false) const;
 
     std::shared_ptr<AutoscanDirectory> getByObjectID(int objectID) const;
 

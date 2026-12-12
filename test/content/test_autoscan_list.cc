@@ -31,13 +31,28 @@ TEST(AutoscanListTest, create)
     auto list = AutoscanList();
 
     auto adir = std::make_shared<AutoscanDirectory>();
-    adir->setLocation({"/path/to/thing"});
+    adir->setLocation("/path/to/thing");
 
     list.add(adir);
 
     EXPECT_EQ(list.size(), 1);
 
-    EXPECT_EQ(list.getKey({"/path/to/thing"}), adir);
+    EXPECT_EQ(list.getKey("/path/to/thing"), adir);
 
-    EXPECT_EQ(list.getKey({"/path/to/other"}), nullptr);
+    EXPECT_EQ(list.getKey("/path/to/other"), nullptr);
+}
+
+TEST(AutoscanListTest, RecursiveLookupPreservesExactRootLookup)
+{
+    AutoscanList list;
+    auto scan = std::make_shared<AutoscanDirectory>("/music", AutoscanScanMode::Manual, true, false);
+    list.add(scan);
+    EXPECT_EQ(list.getKey("/music/child"), nullptr);
+    EXPECT_EQ(list.getKey("/music/child", true), scan);
+    EXPECT_EQ(list.getKey("/music-other", true), nullptr);
+
+    list.remove(scan);
+    auto root = std::make_shared<AutoscanDirectory>("/", AutoscanScanMode::Manual, true, false);
+    list.add(root);
+    EXPECT_EQ(list.getKey("/music/child", true), root);
 }

@@ -240,6 +240,8 @@ add_library(
     src/content/scripting/xml_playlist.h
     src/content/update_manager.cc
     src/content/update_manager.h
+    src/content/open_playlist.cc
+    src/content/open_playlist.h
     src/content/writable_playlist.cc
     src/content/writable_playlist.h
     src/content/writable_playlist_catalog.cc
@@ -362,6 +364,8 @@ add_library(
     src/upnp/conn_mgr_service.h
     src/upnp/cont_dir_service.cc
     src/upnp/cont_dir_service.h
+    src/upnp/playlist_write_request.cc
+    src/upnp/playlist_write_request.h
     src/upnp/headers.cc
     src/upnp/headers.h
     src/upnp/mr_reg_service.cc
