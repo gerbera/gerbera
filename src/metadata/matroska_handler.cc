@@ -313,7 +313,7 @@ void MatroskaHandler::parseHead(
 #else
             auto seekIdValue = EbmlId::FromBuffer(seekId->GetBuffer(), seekId->GetSize());
 #endif
-            auto segmentPosition = static_cast<EbmlMaster*>(ebmlHead)->GetDataStart() + static_cast<std::uint16_t>(*seekPos);
+            auto segmentPosition = static_cast<EbmlMaster*>(ebmlHead)->GetDataStart() + static_cast<std::uint64_t>(*seekPos);
             log_debug("parseHead: Seek ID {} at {}", seekIdValue.GetValue(), segmentPosition);
             if (seekPoint->IsEbmlId(EBML_ID(KaxAttachments))
                 || seekPoint->IsEbmlId(EBML_ID(KaxTags))

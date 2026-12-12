@@ -126,7 +126,7 @@ static Resolution getJpegResolutionRaw(IOHandler& ioh)
         data[1] = static_cast<std::byte>(ll);
 
         auto got = ioh.read(data + 2, static_cast<int>(itemLen) - 2);
-        if (got < 0 && got != static_cast<int>(itemLen) - 2) {
+        if (got < 0 || got != static_cast<int>(itemLen) - 2) {
             throw_std_runtime_error("getJpegResolution: Premature end of file?");
         }
 

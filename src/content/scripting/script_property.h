@@ -49,6 +49,7 @@ public:
     std::vector<int> getIntArrayValue() const;
     std::string getStringValue(const std::string& defValue = "") const;
     int getIntValue(int defValue) const;
+    double getNumberValue(double defValue) const;
     int getBoolValue() const;
     std::vector<std::string> getPropertyNames() const;
     void getObject(const std::function<void()>& objectHandler) const
