@@ -29,12 +29,18 @@
 
 #include "util/grb_fs.h"
 
+#include <functional>
 #include <memory>
+#include <optional>
+#include <unordered_set>
 #include <vector>
 
 class AutoscanDirectory;
 class CdsObject;
 class Config;
+
+/// @brief Only synchronous edits defer removal until the imported order has been verified.
+using DeferredPlaylistRemovals = std::optional<std::reference_wrapper<std::unordered_set<int>>>;
 
 class AutoScanSetting {
 public:
@@ -44,6 +50,8 @@ public:
     bool rescanResource = true;
     bool async = true;
     bool refreshExisting = false;
+    bool requirePlaylistLayout = false;
+    DeferredPlaylistRemovals deferredPlaylistRemovals;
     std::shared_ptr<AutoscanDirectory> adir;
     std::shared_ptr<CdsObject> changedObject;
     std::vector<std::string> resourcePatterns;

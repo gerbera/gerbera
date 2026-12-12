@@ -25,6 +25,10 @@
 #define GRB_LOG_FAC GrbLogFacility::content
 #include "context.h" // API
 
+#ifdef HAVE_JS
+#include "content/writable_playlist_catalog.h"
+#endif
+
 Context::Context(
     std::shared_ptr<ConfigDefinition> definition,
     std::shared_ptr<Config> config,
@@ -40,5 +44,8 @@ Context::Context(
     , database(std::move(database))
     , session_manager(std::move(sessionManager))
     , converterManager(std::move(converterManager))
+#ifdef HAVE_JS
+    , writablePlaylists(std::make_shared<WritablePlaylistCatalog>(this->config, this->database))
+#endif
 {
 }

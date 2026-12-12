@@ -47,6 +47,7 @@
 #include "config/setup/config_setup_transcoding.h"
 #include "config/setup/config_setup_tweak.h"
 #include "config/setup/config_setup_vector.h"
+#include "config/setup/config_setup_writable_directories.h"
 #include "config_options.h"
 #include "config_setup.h"
 #include "config_val.h"
@@ -1252,6 +1253,10 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getImportOptions()
         std::make_shared<ConfigBoolSetup>(ConfigVal::IMPORT_SCRIPTING_PLAYLIST_LINK_OBJECTS,
             "/import/scripting/import-function/playlist/attribute::create-link", "config-import.html#confval-playlist-create-link",
             YES),
+        std::make_shared<ConfigWritableDirectoriesSetup>(ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES,
+            "/import/writable-playlist-directories", "config-import.html#confval-writable-playlist-directories",
+            ConfigVal::A_IMPORT_SYSTEM_DIR_ADD_PATH, ConfigVal::A_IMPORT_RESOURCES_NAME,
+            ConfigVal::A_WRITABLE_PLAYLIST_DIRECTORY_RECURSIVE),
         std::make_shared<ConfigStringSetup>(ConfigVal::IMPORT_SCRIPTING_IMPORT_FUNCTION_METAFILE,
             "/import/scripting/import-function/meta-file", "config-import.html#confval-meta-file",
             "importMetadata"),
@@ -2199,6 +2204,8 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getSimpleOptions()
             "type", "config-import.html#confval-headline-map-headline-type"),
         std::make_shared<ConfigSetup>(ConfigVal::A_IMPORT_SYSTEM_DIR_ADD_PATH,
             "add-path", "config-import.html#confval-system-directories-add-path"),
+        std::make_shared<ConfigBoolSetup>(ConfigVal::A_WRITABLE_PLAYLIST_DIRECTORY_RECURSIVE,
+            "attribute::recursive", "config-import.html#confval-writable-playlist-directories", false),
         std::make_shared<ConfigSetup>(ConfigVal::A_DYNAMIC_CONTAINER,
             "container", "config-server.html#confval-containers-container"),
         std::make_shared<ConfigSetup>(ConfigVal::A_IMPORT_RESOURCES_HANDLER,
@@ -2388,6 +2395,9 @@ void ConfigDefinition::initHierarchy()
         { ConfigVal::A_DIRECTORIES_TWEAK_LOCATION, {
                                                        ConfigVal::IMPORT_DIRECTORIES_LIST,
                                                    } },
+#ifdef HAVE_JS
+        { ConfigVal::A_WRITABLE_PLAYLIST_DIRECTORY_RECURSIVE, { ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES } },
+#endif
         { ConfigVal::A_DIRECTORIES_TWEAK_RECURSIVE, {
                                                         ConfigVal::IMPORT_DIRECTORIES_LIST,
                                                     } },
@@ -2540,6 +2550,9 @@ void ConfigDefinition::initHierarchy()
                                                     } },
 
         { ConfigVal::A_IMPORT_RESOURCES_NAME, {
+#ifdef HAVE_JS
+                                                  ConfigVal::IMPORT_PLAYLISTS_WRITABLE_DIRECTORIES,
+#endif
                                                   ConfigVal::IMPORT_RESOURCES_FANART_FILE_LIST,
                                                   ConfigVal::IMPORT_RESOURCES_CONTAINERART_FILE_LIST,
                                                   ConfigVal::IMPORT_RESOURCES_RESOURCE_FILE_LIST,

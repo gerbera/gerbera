@@ -29,6 +29,9 @@
 #include <memory>
 
 // forward declarations
+#ifdef HAVE_JS
+class WritablePlaylistCatalog;
+#endif
 class Config;
 class ConfigDefinition;
 class ClientManager;
@@ -87,6 +90,10 @@ public:
         return converterManager;
     }
 
+#ifdef HAVE_JS
+    std::shared_ptr<WritablePlaylistCatalog> getWritablePlaylists() const { return writablePlaylists; }
+#endif
+
 private:
     std::shared_ptr<ConfigDefinition> definition;
     std::shared_ptr<Config> config;
@@ -95,6 +102,9 @@ private:
     std::shared_ptr<Database> database;
     std::shared_ptr<Web::SessionManager> session_manager;
     std::shared_ptr<ConverterManager> converterManager;
+#ifdef HAVE_JS
+    std::shared_ptr<WritablePlaylistCatalog> writablePlaylists;
+#endif
 };
 
 #endif // __CONTEXT_H__

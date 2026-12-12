@@ -48,6 +48,10 @@
 #include "upnp/clients.h"
 #include "util/url_utils.h"
 
+#ifdef HAVE_JS
+#include "content/writable_playlist_catalog.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <sstream>
@@ -114,6 +118,9 @@ UpnpXMLBuilder::UpnpXMLBuilder(
     : config(context->getConfig())
     , database(context->getDatabase())
     , definition(context->getDefinition())
+#ifdef HAVE_JS
+    , writablePlaylists(context->getWritablePlaylists())
+#endif
     , virtualURL(std::move(virtualUrl))
 {
     for (auto&& entry : this->config->getArrayOption(ConfigVal::IMPORT_RESOURCES_ORDER)) {
@@ -204,6 +211,30 @@ std::vector<std::string> UpnpXMLBuilder::addPropertyList(
         }
     }
     return propNames;
+}
+
+std::string UpnpXMLBuilder::renderDidl(const std::vector<std::shared_ptr<CdsObject>>& objects,
+    const std::vector<std::string>& filter, int stringLimit, const std::shared_ptr<Quirks>& quirks, bool pvSubtitles) const
+{
+    pugi::xml_document didl;
+    if (!quirks || !quirks->hasFlag(Quirk::NoXmlDeclaration)) {
+        auto decl = didl.prepend_child(pugi::node_declaration);
+        decl.append_attribute("version") = "1.0";
+        decl.append_attribute("encoding") = "UTF-8";
+    }
+    auto root = didl.append_child("DIDL-Lite");
+    root.append_attribute(UPNP_XML_DIDL_LITE_NAMESPACE_ATTR) = UPNP_XML_DIDL_LITE_NAMESPACE;
+    root.append_attribute(UPNP_XML_DC_NAMESPACE_ATTR) = UPNP_XML_DC_NAMESPACE;
+    root.append_attribute(UPNP_XML_UPNP_NAMESPACE_ATTR) = UPNP_XML_UPNP_NAMESPACE;
+    if (!quirks || !quirks->hasFlag(Quirk::NoSecNamespace))
+        root.append_attribute(UPNP_XML_SEC_NAMESPACE_ATTR) = UPNP_XML_SEC_NAMESPACE;
+    if (pvSubtitles && (!quirks || quirks->hasFlag(Quirk::PvSubtitles)))
+        root.append_attribute("xmlns:pv") = "http://www.pv.com/pvns/";
+
+    const int limit = quirks && quirks->getStringLimit() >= 0 ? quirks->getStringLimit() : stringLimit;
+    for (const auto& object : objects)
+        renderObject(object, filter, limit, root, quirks);
+    return printXml(didl, "", quirks && quirks->hasFlag(Quirk::StrictXML) ? pugi::format_no_escapes : 0);
 }
 
 std::string UpnpXMLBuilder::printXml(const pugi::xml_node& entry, const char* indent, int flags)
@@ -387,6 +418,38 @@ void UpnpXMLBuilder::renderObject(
 
     result.append_child(DC_TITLE).append_child(pugi::node_pcdata).set_value(formatXmlString(xmlFormat, title).c_str());
     result.append_child(UPNP_SEARCH_CLASS).append_child(pugi::node_pcdata).set_value(upnpClass.c_str());
+
+#ifdef HAVE_JS
+    if (writablePlaylists->isEnabled()) {
+        if (obj->isContainer()) {
+            const auto permission = writablePlaylists->creationPermission(obj);
+            const bool root = permission != PlaylistDirectoryPermission::None;
+            const auto source = root ? obj : writablePlaylists->source(obj);
+            if (source && (!quirks || quirks->isVisible(source->getLocation()))) {
+                result.attribute("restricted") = "0";
+                if (root && (allObjProps || std::any_of(filter.begin(), filter.end(), [](const auto& property) {
+                        return property == "upnp:createClass" || startswith(property, "upnp:createClass@");
+                    }))) {
+                    auto addCreateClass = [&](const auto& cls) {
+                        auto createClass = result.append_child("upnp:createClass");
+                        createClass.append_attribute("includeDerived") = "0";
+                        createClass.text().set(cls);
+                    };
+                    addCreateClass(UPNP_CLASS_PLAYLIST_CONTAINER);
+                    if (permission == PlaylistDirectoryPermission::FoldersAndPlaylists)
+                        addCreateClass(UPNP_CLASS_CONTAINER_FOLDER);
+                }
+            }
+        } else if (obj->getEntryType() == CdsEntryType::VirtualItem && obj->getRefID() > CDS_ID_ROOT) {
+            result.append_attribute("refID") = obj->getRefID();
+            if (const auto container = writablePlaylists->occurrenceParent(obj)) {
+                const auto source = writablePlaylists->source(container);
+                if (source && (!quirks || (quirks->isVisible(source->getLocation()) && quirks->isVisible(obj->getLocation()))))
+                    result.attribute("restricted") = "0";
+            }
+        }
+    }
+#endif
 
     auto auxData = obj->getAuxData();
     auto mvMeta = multiValue;

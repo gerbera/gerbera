@@ -82,20 +82,20 @@ void Layout::cleanUp(const std::vector<int>& refObjects, const std::vector<int>&
 {
     // compare ref'd objects
     for (auto&& origId : refObjects) {
-        auto newEntry = std::find_if(resObjects.begin(), resObjects.end(), [&](const auto& entry) {
-            return origId == entry;
-        });
-        if (newEntry == resObjects.end()) {
-            // Playlist positions belong to their playlist, not to the media layout.
-            auto database = content->getContext()->getDatabase();
-            auto object = database->loadObject(origId);
-            if (object) {
-                auto parent = database->loadObject(object->getParentID());
-                if (parent && parent->isSubClass(UPNP_CLASS_PLAYLIST_CONTAINER))
-                    continue;
-            }
-            log_debug("Deleting orphaned virtual item {}", origId);
-            database->removeObject(origId, "", false);
-        }
+        if (std::find(resObjects.begin(), resObjects.end(), origId) != resObjects.end())
+            continue;
+
+        // Playlist positions belong to their playlist, not to the media layout.
+        auto database = content->getContext()->getDatabase();
+        auto object = database->loadObject(origId);
+        if (!object)
+            continue;
+        auto parent = database->loadObject(object->getParentID());
+        if (parent && parent->isSubClass(UPNP_CLASS_PLAYLIST_CONTAINER))
+            continue;
+
+        // Removing the last reference can also purge its cached directory chain.
+        log_debug("Deleting orphaned virtual item {}", origId);
+        content->removeObject(nullptr, object, {}, false, false);
     }
 }

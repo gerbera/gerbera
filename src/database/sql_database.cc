@@ -159,6 +159,7 @@ static const std::map<MetadataColumn, SearchProperty> metaColMap {
     { MetadataColumn::ItemId, { MTA_ALIAS, "item_id" } },
     { MetadataColumn::PropertyName, { MTA_ALIAS, "property_name" } },
     { MetadataColumn::PropertyValue, { MTA_ALIAS, "property_value", FieldType::String, 255 } },
+    { MetadataColumn::Id, { MTA_ALIAS, "id" } },
 };
 
 /// @brief Map autoscan column ids to column names
@@ -1984,13 +1985,15 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromSearchRow(const std::str
     return obj;
 }
 
+std::shared_ptr<SQLResult> SQLDatabase::selectMetaData(int objectId)
+{
+    return select(fmt::format("{} FROM {} WHERE {} ORDER BY {}", sql_meta_query, metaColumnMapper->getTableName(),
+        metaColumnMapper->getClause(MetadataColumn::ItemId, objectId, true), metaColumnMapper->mapQuoted(MetadataColumn::Id, true)));
+}
+
 std::vector<std::pair<std::string, std::string>> SQLDatabase::retrieveMetaDataForObject(int objectId)
 {
-    auto query = fmt::format("{} FROM {} WHERE {}",
-        sql_meta_query,
-        metaColumnMapper->getTableName(),
-        metaColumnMapper->getClause(MetadataColumn::ItemId, quote(objectId), true));
-    auto res = select(query);
+    auto res = selectMetaData(objectId);
     if (!res)
         return {};
 
@@ -3273,33 +3276,45 @@ std::vector<int> SQLDatabase::getPathIDs(int objectID)
 void SQLDatabase::generateMetaDataDBOperations(
     const std::shared_ptr<CdsObject>& obj,
     Operation op,
-    std::vector<std::shared_ptr<AddUpdateTable<CdsObject>>>& operations) const
+    std::vector<std::shared_ptr<AddUpdateTable<CdsObject>>>& operations)
 {
-    const auto& dict = obj->getMetaData();
-    operations.reserve(operations.size() + dict.size());
-    if (op == Operation::Insert) {
-        for (auto&& [key, val] : dict) {
-            auto mt = std::make_shared<Metadata2Table>(
-                std::map<MetadataColumn, std::string> {
-                    { MetadataColumn::PropertyName, quote(key) },
-                    { MetadataColumn::PropertyValue, quote(val, metaColMap.at(MetadataColumn::PropertyValue).length) } },
-                Operation::Insert, metaColumnMapper);
-            operations.push_back(std::move(mt));
-        }
-    } else {
-        // delete current metadata from DB
-        auto mt = std::make_shared<Metadata2Table>(std::map<MetadataColumn, std::string>(), Operation::Delete, metaColumnMapper);
-        operations.push_back(std::move(mt));
-        if (op != Operation::Delete) {
-            for (auto&& [key, val] : dict) {
-                auto mtk = std::make_shared<Metadata2Table>(
-                    std::map<MetadataColumn, std::string> {
-                        { MetadataColumn::PropertyName, quote(key) },
-                        { MetadataColumn::PropertyValue, quote(val, metaColMap.at(MetadataColumn::PropertyValue).length) } },
-                    Operation::Insert, metaColumnMapper);
-                operations.push_back(std::move(mtk));
+    const auto& metadata = obj->getMetaData();
+    operations.reserve(operations.size() + metadata.size());
+    std::unordered_set<std::string> unchanged;
+    if (op == Operation::Update && obj->getEntryType() == CdsEntryType::VirtualItem
+        && obj->getMetaData(MetadataFields::M_CONTENT_CLASS) == UPNP_CLASS_PLAYLIST_ITEM) {
+        // Readers identify playlist occurrences by contentClass, even while an import refreshes other tags.
+        const auto result = selectMetaData(obj->getID());
+        if (!result)
+            throw DatabaseException("Could not read playlist occurrence metadata", LINE_MESSAGE);
+        std::map<std::string, std::vector<std::pair<std::string, std::string>>> stored;
+        while (auto row = result->nextRow())
+            stored[getCol(row, MetadataColumn::PropertyName)].emplace_back(getCol(row, MetadataColumn::Id), getCol(row, MetadataColumn::PropertyValue));
+        const auto incoming = obj->getMetaGroups();
+        for (const auto& [name, rows] : stored) {
+            const auto group = incoming.find(name);
+            if (group != incoming.end() && std::equal(rows.begin(), rows.end(), group->second.begin(), group->second.end(), [](const auto& row, const auto& value) { return row.second == value; })) {
+                unchanged.insert(name);
+                continue;
+            }
+            for (const auto& row : rows) {
+                std::map<MetadataColumn, std::string> fields { { MetadataColumn::Id, quote(row.first) } };
+                operations.push_back(std::make_shared<Metadata2Table>(std::move(fields), Operation::Delete, metaColumnMapper));
             }
         }
+    } else if (op != Operation::Insert) {
+        operations.push_back(std::make_shared<Metadata2Table>(std::map<MetadataColumn, std::string>(), Operation::Delete, metaColumnMapper));
+    }
+    if (op == Operation::Delete)
+        return;
+    for (const auto& [key, value] : metadata) {
+        if (unchanged.count(key))
+            continue;
+        std::map<MetadataColumn, std::string> fields {
+            { MetadataColumn::PropertyName, quote(key) },
+            { MetadataColumn::PropertyValue, quote(value, metaColMap.at(MetadataColumn::PropertyValue).length) },
+        };
+        operations.push_back(std::make_shared<Metadata2Table>(std::move(fields), Operation::Insert, metaColumnMapper));
     }
 }
 

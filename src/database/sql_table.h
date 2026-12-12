@@ -66,6 +66,7 @@ enum class MetadataColumn {
     ItemId = 0,
     PropertyName,
     PropertyValue,
+    Id,
 };
 
 /// @brief resource column ids
@@ -319,7 +320,7 @@ protected:
     bool isValid() const override
     {
         return rowData.size() == 2
-            || (operation == Operation::Delete && (rowData.empty() || rowData.count(MetadataColumn::PropertyName) != 0));
+            || (operation == Operation::Delete && (rowData.empty() || rowData.count(MetadataColumn::PropertyName) != 0 || rowData.count(MetadataColumn::Id) != 0));
     }
     const std::vector<MetadataColumn>& getTableColumnOrder() const override
     {

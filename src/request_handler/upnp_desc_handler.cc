@@ -37,6 +37,11 @@
 #include "util/logger.h"
 #include "util/tools.h"
 
+#ifdef HAVE_JS
+#include "content/writable_playlist_catalog.h"
+#include "context.h"
+#endif
+
 #include <sstream>
 
 UpnpDescHandler::UpnpDescHandler(const std::shared_ptr<Content>& content, const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder, const std::shared_ptr<Quirks>& quirks)
@@ -66,7 +71,7 @@ fs::path UpnpDescHandler::getPath(const std::shared_ptr<Quirks>& quirks, std::st
 bool UpnpDescHandler::getInfo(const char* filename, UpnpFileInfo* info)
 {
     auto webFile = getPath(quirks, filename);
-    auto svcDescription = (useDynamicDescription && quirks) ? getServiceDescription(webFile, quirks) : "";
+    auto svcDescription = getServiceDescription(webFile, quirks);
 
     UpnpFileInfo_set_FileLength(info, !svcDescription.empty() ? svcDescription.length() : getFileSize(fs::directory_entry(webFile)));
     UpnpFileInfo_set_ContentType(info, "text/xml");
@@ -82,7 +87,7 @@ std::unique_ptr<IOHandler> UpnpDescHandler::open(
     UpnpOpenFileMode_t mode)
 {
     auto webFile = getPath(quirks, filename);
-    auto svcDescription = (useDynamicDescription && quirks) ? getServiceDescription(webFile, quirks) : "";
+    auto svcDescription = getServiceDescription(webFile, quirks);
     log_debug("Upnp: {}\nsvcDescription: {}", webFile.c_str(), svcDescription);
 
     std::unique_ptr<IOHandler> ioHandler;
@@ -96,6 +101,16 @@ std::unique_ptr<IOHandler> UpnpDescHandler::open(
 
 std::string UpnpDescHandler::getServiceDescription(const std::string& path, const std::shared_ptr<Quirks>& quirks)
 {
+    const bool dynamic = useDynamicDescription && quirks;
+#ifdef HAVE_JS
+    const bool writable = endswith(path, UPNP_DESC_CDS_SCPD_URL)
+        && context->getWritablePlaylists()->isEnabled();
+    if (!dynamic && !writable)
+#else
+    if (!dynamic)
+#endif
+        return {};
+
     auto doc = std::make_unique<pugi::xml_document>();
 
     auto parseResult = doc->load_file(path.c_str());
@@ -112,7 +127,17 @@ std::string UpnpDescHandler::getServiceDescription(const std::string& path, cons
 
     auto root = doc->document_element();
     pugi::xpath_node actionListNode = root.select_node("/scpd/actionList");
-    if (actionListNode.node()) {
+#ifdef HAVE_JS
+    if (writable && actionListNode.node()) {
+        pugi::xml_document actions;
+        const auto file = fs::path(path).parent_path() / "playlist-actions.xml";
+        if (!actions.load_file(file.c_str()))
+            log_error("Could not load playlist actions from {}", file.string());
+        for (auto action : actions.document_element().children("action"))
+            actionListNode.node().append_copy(action);
+    }
+#endif
+    if (dynamic && actionListNode.node()) {
         const static std::map<std::string_view, Quirk> actionFlags {
             // cm.xml
             { "GetCurrentConnectionIDs", Quirk::None },

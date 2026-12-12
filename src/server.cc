@@ -255,7 +255,7 @@ void Server::run()
     }
 
     log_debug("Creating ContentDirectoryService");
-    serviceList.push_back(std::make_unique<ContentDirectoryService>(context, upnpXmlBuilder, rootDeviceHandle,
+    serviceList.push_back(std::make_unique<ContentDirectoryService>(content, upnpXmlBuilder, rootDeviceHandle,
         config->getIntOption(ConfigVal::SERVER_UPNP_TITLE_AND_DESC_STRING_LIMIT), offline));
 
     log_debug("Creating ConnectionManagerService");

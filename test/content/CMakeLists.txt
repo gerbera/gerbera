@@ -44,8 +44,13 @@ target_compile_definitions(
     PRIVATE XML_PLAYLIST_FIXTURES="${CMAKE_SOURCE_DIR}/test/scripting/fixtures/xml-playlists")
 
 if((WITH_TAGLIB OR WITH_AVCODEC) AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(testcontent PRIVATE playlist_import_test.cc test_playlist_file_classes.cc)
+    target_sources(testcontent PRIVATE playlist_import_test.cc test_playlist_file_classes.cc
+                                       test_writable_playlist.cc)
     target_compile_definitions(testcontent PRIVATE GERBERA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+    if(WITH_JS AND WITH_CURL)
+        target_sources(testcontent PRIVATE test_writable_playlist_service.cc)
+    endif()
 
     if(WITH_JS AND WITH_AVCODEC)
         target_sources(testcontent PRIVATE test_xml_playlist_import.cc test_asx_import.cc

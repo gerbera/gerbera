@@ -38,6 +38,7 @@
 
 #include <duktape.h>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -167,7 +168,8 @@ protected:
         const std::string& functionName,
         const fs::path& rootPath,
         const std::string& containerType,
-        bool& hasResult);
+        bool& hasResult,
+        std::optional<int> writablePlaylist = {});
     void setMetaData(
         const std::shared_ptr<CdsObject>& obj,
         const std::shared_ptr<CdsItem>& item,

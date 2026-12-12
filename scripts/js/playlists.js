@@ -86,7 +86,7 @@ function importPlaylist(obj, cont, rootPath, autoscanId, containerType) {
   if (type === '') {
     print2("Error", "Unknown playlist mimetype: '" + obj.mimetype + "' of playlist '" + obj.location + "'");
   } else if (type === 'm3u') {
-    result = readM3uPlaylist(obj_title, objLocation, objChain, objDirChain, rootPath);
+    result = readM3uPlaylist(obj_title, objLocation, objChain, objDirChain, rootPath, obj.writableContainerID);
   } else if (type === 'pls') {
     result = readPlsPlaylist(obj_title, objLocation, objChain, objDirChain, rootPath);
   } else if (type === 'asx') {
@@ -121,7 +121,7 @@ function readXmlPlaylist(playlist_title, playlistLocation, playlistChain, playli
 const reM3uLine = new RegExp('^#EXTINF:(-?\\d+),\\s*(\\S.*)$', 'i');
 const reM3uTitle = new RegExp('^#EXTINF:(-?\\d+),\\s*(\\S.*),\\s*(\\S.*)$', 'i');
 const reM3uComment = new RegExp('^(#|\\s*$)');
-function readM3uPlaylist(playlist_title, playlistLocation, playlistChain, playlistDirChain, rootPath) {
+function readM3uPlaylist(playlist_title, playlistLocation, playlistChain, playlistDirChain, rootPath, writableContainer) {
   var entry = {
     title: null,
     location: null,
@@ -161,6 +161,8 @@ function readM3uPlaylist(playlist_title, playlistLocation, playlistChain, playli
       // Also add to "Directories"
       if (playlistDirChain && state)
         state = addPlaylistItem(playlist_title, playlistLocation, entry, playlistDirChain, playlistOrder, result, rootPath);
+      if (writableContainer && state)
+        state = addPlaylistItem(playlist_title, playlistLocation, entry, writableContainer, playlistOrder, result, rootPath);
 
       entry.title = null;
       entry.mimetype = null;

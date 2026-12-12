@@ -29,6 +29,7 @@
 #include "config/result/autoscan.h"
 #include "content.h"
 #include "database/database.h"
+#include "util/grb_fs.h"
 #include "util/timer.h"
 
 #ifdef HAVE_INOTIFY
@@ -55,11 +56,16 @@ std::shared_ptr<AutoscanDirectory> AutoscanList::getByObjectID(int objectID) con
     return it != list.end() ? *it : nullptr;
 }
 
-std::shared_ptr<AutoscanDirectory> AutoscanList::getKey(const fs::path& location) const
+std::shared_ptr<AutoscanDirectory> AutoscanList::getKey(const fs::path& location, bool includeRecursive) const
 {
     AutoLock lock(mutex);
 
-    auto it = std::find_if(list.begin(), list.end(), [=](auto&& item) { return location == item->getLocation(); });
+    auto it = std::find_if(list.begin(), list.end(), [&](const auto& item) {
+        const auto& root = item->getLocation();
+        if (includeRecursive && item->getRecursive() && !root.empty())
+            return root == location.root_path() || isSubDir(location, root);
+        return location == root;
+    });
     return it != list.end() ? *it : nullptr;
 }
 

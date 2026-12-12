@@ -39,6 +39,7 @@
 #include "util/grb_net.h"
 #include "util/tools.h"
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -423,6 +424,20 @@ std::vector<std::string> Quirks::getForbiddenDirectories() const
 {
     static auto empty = std::vector<std::string>();
     return (pClientProfile && pClientProfile->groupConfig) ? pClientProfile->groupConfig->getForbiddenDirectories() : empty;
+}
+
+bool Quirks::isVisible(const fs::path& location) const
+{
+    if (!isAllowed())
+        return false;
+    const auto forbidden = getForbiddenDirectories();
+    if (forbidden.empty())
+        return true;
+    std::error_code ec;
+    const auto resolved = fs::weakly_canonical(location, ec);
+    return !ec && std::none_of(forbidden.begin(), forbidden.end(), [&](const auto& dir) {
+        return startswith(location.string(), dir) || startswith(resolved.string(), dir);
+    });
 }
 
 void Quirks::updateHeaders(Headers& headers) const

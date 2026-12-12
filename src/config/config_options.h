@@ -261,6 +261,21 @@ private:
     std::map<std::size_t, std::string> indexMap;
 };
 
+struct WritableDirectoryEntry {
+    std::string path;
+    bool recursive {};
+};
+
+/// @brief Keep each editor slot independent and combine duplicate paths for the playlist catalog.
+class WritableDirectoryOption : public ConfigOption {
+public:
+    WritableDirectoryEntry& getOrCreateEntry(std::size_t index) { return entries[index]; }
+    std::map<std::string, std::string> getDictionaryOption(bool forEdit = false) const override;
+
+private:
+    std::map<std::size_t, WritableDirectoryEntry> entries;
+};
+
 /// @brief Implementation of option value for vectors
 class VectorOption : public ConfigOption {
 public:

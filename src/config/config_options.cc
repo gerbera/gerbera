@@ -26,9 +26,17 @@
 #define GRB_LOG_FAC GrbLogFacility::config
 #include "config_options.h" // API
 
+#include "config_setup.h"
 #include "util/fmt_compat.h"
 
 #include <algorithm>
+#include <string_view>
+
+// ConfigLoad strips the five-digit slot prefix after the map has sorted the rows.
+static std::string dictionaryEditKey(std::size_t index, std::string_view key = "")
+{
+    return fmt::format("{:05d}{}", index, key);
+}
 
 std::size_t DictionaryOption::getEditSize() const
 {
@@ -43,11 +51,12 @@ std::map<std::string, std::string> DictionaryOption::getDictionaryOption(bool fo
     std::map<std::string, std::string> editOption;
     auto editSize = getEditSize();
     for (std::size_t i = 0; i < editSize; i++) {
-        // add index in front of key to get items correct sorting in map
-        if (indexMap.find(i) != indexMap.end() && !indexMap.at(i).empty() && option.find(indexMap.at(i)) != option.end()) {
-            editOption[fmt::format("{:05d}{}", i, indexMap.at(i))] = option.at(indexMap.at(i));
+        const auto key = getKey(i);
+        const auto value = option.find(key);
+        if (!key.empty() && value != option.end()) {
+            editOption[dictionaryEditKey(i, key)] = value->second;
         } else {
-            editOption[fmt::format("{:05d}", i)] = "";
+            editOption[dictionaryEditKey(i)] = "";
         }
     }
     return editOption;
@@ -90,6 +99,27 @@ void DictionaryOption::setValue(std::size_t keyIndex, std::string value)
     if (!indexMap.at(keyIndex).empty()) {
         option[indexMap.at(keyIndex)] = std::move(value);
     }
+}
+
+std::map<std::string, std::string> WritableDirectoryOption::getDictionaryOption(bool forEdit) const
+{
+    std::map<std::string, std::string> result;
+    std::size_t next = 0;
+    for (const auto& [index, entry] : entries) {
+        if (forEdit) {
+            // ConfigLoad enumerates these values consecutively, including removed slots.
+            for (; next < index; ++next)
+                result.emplace(dictionaryEditKey(next), NO);
+            result.emplace(dictionaryEditKey(index, entry.path), entry.recursive ? YES : NO);
+            next = index + 1;
+        } else if (!entry.path.empty()) {
+            if (entry.recursive)
+                result[entry.path] = YES;
+            else
+                result.try_emplace(entry.path, NO);
+        }
+    }
+    return result;
 }
 
 std::vector<std::vector<std::pair<std::string, std::string>>> VectorOption::getVectorOption(bool forEdit) const

@@ -166,6 +166,8 @@ add_library(
     src/config/setup/config_setup_tweak.h
     src/config/setup/config_setup_vector.cc
     src/config/setup/config_setup_vector.h
+    src/config/setup/config_setup_writable_directories.cc
+    src/config/setup/config_setup_writable_directories.h
     src/config/setup/setup_util.h
     src/content/autoscan_list.cc
     src/content/autoscan_list.h
@@ -238,6 +240,12 @@ add_library(
     src/content/scripting/xml_playlist.h
     src/content/update_manager.cc
     src/content/update_manager.h
+    src/content/open_playlist.cc
+    src/content/open_playlist.h
+    src/content/writable_playlist.cc
+    src/content/writable_playlist.h
+    src/content/writable_playlist_catalog.cc
+    src/content/writable_playlist_catalog.h
     src/context.cc
     src/context.h
     src/contrib/md5/md5.c
@@ -358,6 +366,8 @@ add_library(
     src/upnp/conn_mgr_service.h
     src/upnp/cont_dir_service.cc
     src/upnp/cont_dir_service.h
+    src/upnp/playlist_write_request.cc
+    src/upnp/playlist_write_request.h
     src/upnp/headers.cc
     src/upnp/headers.h
     src/upnp/mr_reg_service.cc

@@ -493,6 +493,7 @@ std::vector<std::string> ExampleConfigGeneratorTest::pugixml116 = {
     "metadata",
     "comment",
     "visible-directories",
+    "writable-playlist-directories",
     "order",
     "metafile",
     "resource",

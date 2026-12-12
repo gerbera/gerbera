@@ -267,6 +267,7 @@ private:
 
     std::shared_ptr<CdsObject> createObjectFromRow(const std::string& group, const std::unique_ptr<SQLRow>& row);
     std::shared_ptr<CdsObject> createObjectFromSearchRow(const std::string& group, const std::unique_ptr<SQLRow>& row);
+    std::shared_ptr<SQLResult> selectMetaData(int objectId);
     std::vector<std::pair<std::string, std::string>> retrieveMetaDataForObject(int objectId);
     std::vector<std::shared_ptr<CdsResource>> retrieveResourcesForObject(int objectId);
 
@@ -278,7 +279,7 @@ private:
     void generateMetaDataDBOperations(
         const std::shared_ptr<CdsObject>& obj,
         Operation op,
-        std::vector<std::shared_ptr<AddUpdateTable<CdsObject>>>& operations) const;
+        std::vector<std::shared_ptr<AddUpdateTable<CdsObject>>>& operations);
     void generateResourceDBOperations(
         const std::shared_ptr<CdsObject>& obj,
         Operation op,
