@@ -101,9 +101,12 @@ void Script::setIntProperty(const std::string& name, int value, int checkValue)
     }
 }
 
-void Script::setNumberProperty(const std::string& name, double value)
+template <typename T>
+void Script::setNumberProperty(const std::string& name, T value)
 {
-    duk_push_number(ctx, value);
+    static_assert(std::is_arithmetic_v<T>);
+
+    duk_push_number(ctx, static_cast<double>(value));
     duk_put_prop_string(ctx, -2, camelCaseString(name).c_str());
 }
 
@@ -745,7 +748,7 @@ std::shared_ptr<CdsObject> Script::dukObject2cdsObject(const std::shared_ptr<Cds
     if (!obj)
         return nullptr;
 
-    auto mtime = static_cast<std::int64_t>(ScriptNamedProperty(ctx, "mtime").getNumberValue(0));
+    auto mtime = ScriptNamedProperty(ctx, "mtime").getNumberValue<std::int64_t>(0);
     if (mtime > 0) {
         obj->setMTime(std::chrono::seconds(mtime));
     }
@@ -900,7 +903,7 @@ std::shared_ptr<CdsObject> Script::dukObject2cdsObject(const std::shared_ptr<Cds
                 resource = item->getResource(ContentHandler::DEFAULT);
             }
             resource->addAttribute(ResourceAttribute::PROTOCOLINFO, protocolInfo);
-            auto size = static_cast<long long>(ScriptNamedProperty(ctx, "size").getNumberValue(-1));
+            auto size = ScriptNamedProperty(ctx, "size").getNumberValue<long long>(-1);
             if (size > -1) {
                 resource->addAttribute(ResourceAttribute::SIZE, size);
             }
@@ -965,9 +968,9 @@ void Script::cdsObject2dukObject(const std::shared_ptr<CdsObject>& obj)
     setProperty("source", CdsObject::mapSource(obj->getSource()), false);
     setProperty("entryType", CdsObject::mapEntryType(obj->getEntryType()), false);
 
-    setNumberProperty("mtime", static_cast<double>(obj->getMTime().count()));
-    setNumberProperty("utime", static_cast<double>(obj->getUTime().count()));
-    setNumberProperty("sizeOnDisk", static_cast<double>(obj->getSizeOnDisk()));
+    setNumberProperty("mtime", obj->getMTime().count());
+    setNumberProperty("utime", obj->getUTime().count());
+    setNumberProperty("sizeOnDisk", obj->getSizeOnDisk());
     setIntProperty("flags", obj->getFlags());
 
     setBoolProperty("restricted", obj->isRestricted());
