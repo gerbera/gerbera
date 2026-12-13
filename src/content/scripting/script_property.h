@@ -71,7 +71,6 @@ public:
         return static_cast<T>(value);
     }
 
-
     int getBoolValue() const;
     std::vector<std::string> getPropertyNames() const;
     void getObject(const std::function<void()>& objectHandler) const
