@@ -23,6 +23,8 @@
 #include "cds/cds_resource.h"
 #include "content/content.h"
 #include "database/database.h"
+#include "database/db_param.h"
+#include "exceptions.h"
 #include "metadata/metadata_enums.h"
 #include "upnp/upnp_common.h"
 #include "util/grb_time.h"
@@ -52,6 +54,12 @@ enum class AsxResourceChecks {
     Database,
     Http
 };
+
+#ifdef HAVE_CURL
+constexpr auto asxResourceChecks = AsxResourceChecks::Http;
+#else
+constexpr auto asxResourceChecks = AsxResourceChecks::Database;
+#endif
 
 class AsxRemoteTrap {
 public:
@@ -129,6 +137,7 @@ protected:
     std::string corpusName;
     std::string lastMismatch;
     std::string remoteHost;
+    std::map<std::string, std::vector<std::shared_ptr<CdsObject>>> lastViews;
 
     static void replaceText(std::string& data, std::string from, std::string to)
     {
@@ -231,28 +240,32 @@ protected:
         return result;
     }
 
+    /// @brief true if browsable from root through plain containers
+    bool reachable(const std::shared_ptr<CdsObject>& object)
+    {
+        try {
+            auto id = object->getParentID();
+            while (id != CDS_ID_ROOT) {
+                auto parent = database->loadObject(id);
+                if (!parent->isContainer() || parent->getClass() == UPNP_CLASS_PLAYLIST_CONTAINER)
+                    return false;
+
+                id = parent->getParentID();
+            }
+        } catch (const ObjectNotFoundException&) {
+            return false;
+        }
+
+        return true;
+    }
+
     std::map<std::string, std::vector<std::shared_ptr<CdsObject>>> playlistViews()
     {
         std::map<std::string, std::vector<std::shared_ptr<CdsObject>>> result;
-        std::vector<int> pending { 0 };
-        std::set<int> visited;
-        while (!pending.empty()) {
-            const auto parent = pending.back();
-            pending.pop_back();
-            if (!visited.insert(parent).second)
-                continue;
-            for (const auto& object : children(parent)) {
-                if (!object) {
-                    std::cerr << "object null" << std::endl;
-                    continue;
-                }
-                if (!object->isContainer())
-                    continue;
-                if (object->getClass() == UPNP_CLASS_PLAYLIST_CONTAINER)
-                    result[object->getTitle()].push_back(object);
-                else
-                    pending.push_back(object->getID());
-            }
+        SearchParam param("0", fmt::format("upnp:class = \"{}\"", UPNP_CLASS_PLAYLIST_CONTAINER), "", 0, 0, false, "", true, false);
+        for (const auto& object : database->search(param)) {
+            if (object && object->getClass() == UPNP_CLASS_PLAYLIST_CONTAINER && reachable(object))
+                result[object->getTitle()].push_back(object);
         }
         return result;
     }
@@ -273,7 +286,8 @@ protected:
 
     bool viewsMatch()
     {
-        const auto views = playlistViews();
+        lastViews = playlistViews();
+        const auto& views = lastViews;
         for (const auto& [title, containers] : views) {
             if (!expected.count(title)) {
                 lastMismatch = fmt::format("Unexpected playlist view: {}", title);
@@ -356,7 +370,7 @@ protected:
     {
         SCOPED_TRACE(stage);
         ASSERT_TRUE(waitFor([&] { return importsIdle() && viewsMatch(); }, stage, std::chrono::seconds(240))) << lastMismatch;
-        for (const auto& [id, views] : playlistViews()) {
+        for (const auto& [id, views] : lastViews) {
             SCOPED_TRACE(id);
             for (const auto& view : views) {
                 ASSERT_NE(view, nullptr);
@@ -507,39 +521,18 @@ protected:
 
 TEST_P(AsxImportTest, UriCorpusRescanAndRestartRetainDatabaseViews)
 {
-    ASSERT_NO_FATAL_FAILURE(exerciseUriCorpus(AsxResourceChecks::Database));
+    ASSERT_NO_FATAL_FAILURE(exerciseUriCorpus(asxResourceChecks));
 }
-
-#if defined(HAVE_CURL)
-TEST_P(AsxImportTest, UriCorpusRescanAndRestartServeCompleteHttpResources)
-{
-    ASSERT_NO_FATAL_FAILURE(exerciseUriCorpus(AsxResourceChecks::Http));
-}
-#endif
 
 TEST_P(AsxImportTest, SemanticsCorpusRescanAndRestartRetainDatabaseViews)
 {
-    ASSERT_NO_FATAL_FAILURE(exerciseSemanticsCorpus(AsxResourceChecks::Database, AutoscanScanMode::Timed));
+    ASSERT_NO_FATAL_FAILURE(exerciseSemanticsCorpus(asxResourceChecks, AutoscanScanMode::Timed));
 }
-
-#if defined(HAVE_CURL)
-TEST_P(AsxImportTest, SemanticsCorpusRescanAndRestartServeCompleteHttpResources)
-{
-    ASSERT_NO_FATAL_FAILURE(exerciseSemanticsCorpus(AsxResourceChecks::Http, AutoscanScanMode::Timed));
-}
-#endif
 
 #if defined(HAVE_INOTIFY) && defined(__linux__)
 TEST_P(AsxImportTest, SemanticsCorpusInotifyMediaAndPlaylistUpdatesRetainDatabaseViews)
 {
-    ASSERT_NO_FATAL_FAILURE(exerciseSemanticsCorpus(AsxResourceChecks::Database, AutoscanScanMode::INotify));
-}
-#endif
-
-#if defined(HAVE_CURL) && defined(HAVE_INOTIFY) && defined(__linux__)
-TEST_P(AsxImportTest, SemanticsCorpusInotifyMediaAndPlaylistUpdatesServeCompleteHttpResources)
-{
-    ASSERT_NO_FATAL_FAILURE(exerciseSemanticsCorpus(AsxResourceChecks::Http, AutoscanScanMode::INotify));
+    ASSERT_NO_FATAL_FAILURE(exerciseSemanticsCorpus(asxResourceChecks, AutoscanScanMode::INotify));
 }
 #endif
 
