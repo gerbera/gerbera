@@ -104,7 +104,7 @@ bool Web::ConfigSave::processPageAction(Json::Value& element, const std::string&
                     parValue.clear();
                     update = false;
                     success = true;
-                    if (!cs->updateDetail(parItem, parValue, config, &arguments)) {
+                    if (!cs->updateDetail(parItem, parValue, config, arguments)) {
                         log_debug("unhandled {} option {} != {}", parStatus, parItem, cs->getUniquePath());
                     }
                 } else if (parStatus == STATUS_RESET || statusList.back() == STATUS_RESET) {
@@ -130,7 +130,7 @@ bool Web::ConfigSave::processPageAction(Json::Value& element, const std::string&
                     update = true;
                 } else if (parStatus == STATUS_REMOVED) {
                     // remove value
-                    cs->updateDetail(parItem, parValue, config, &arguments);
+                    cs->updateDetail(parItem, parValue, config, arguments);
                     database->updateConfigValue(cs->getUniquePath(), parItem, parValue, parStatus, originalKey);
                     log_debug("removed {}", parItem);
                     success = true;
@@ -141,7 +141,7 @@ bool Web::ConfigSave::processPageAction(Json::Value& element, const std::string&
                         cs->makeOption(parValue, config);
                         success = true;
                     } else {
-                        if (!cs->updateDetail(parItem, parValue, config, &arguments)) {
+                        if (!cs->updateDetail(parItem, parValue, config, arguments)) {
                             log_error("unhandled {} option {} != {}", parStatus, parItem, cs->getUniquePath());
                         } else {
                             success = true;

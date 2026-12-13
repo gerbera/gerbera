@@ -129,7 +129,7 @@ bool ConfigClientSetup::createOptionFromNode(
 void ConfigClientSetup::makeOption(
     const pugi::xml_node& root,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (arguments && arguments->find("isEnabled") != arguments->end()) {
         isEnabled = arguments->at("isEnabled") == "true";
@@ -490,7 +490,7 @@ bool ConfigClientSetup::updateDetail(
     const std::string& optItem,
     std::string& optValue,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (startswith(optItem, xpath) && optionValue) {
         log_debug("Updating Client Detail {} {} {}", xpath, optItem, optValue);

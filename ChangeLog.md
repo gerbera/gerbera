@@ -19,6 +19,7 @@
 - Collect documentation updates
 - Configure album container names independently from audio titles
 - Configure audio display titles and conditional replacements
+- Convert pointers to optional
 - Create separate debian packages for doc and icons
 - Declare scoped search container CTE as recursive
 - Default Sorting for Browse
@@ -58,6 +59,7 @@
 - Limit autoscan inotify watches to directories
 - Make Alpine package-index downloads resilient with HTTPS mirror fallback
 - Map AIFF MIME types to the built-in AIFF reader
+- Multiple Offset Overflow and Truncation Bugfixes
 - Pass the client quirks to the DIDL of search results
 - Prefer Alpine CDN bootstrap with verified GitLab fallback
 - Prefer artist-specific artwork over inherited track and folder images
@@ -78,6 +80,7 @@
 - Split XmlPlaylist into extra file
 - Stabilize import of broken files
 - Stabilize web UI tests and isolate mock response state
+- Support creating, appending to, reordering and deleting M3U8 playlists via UPnP ContentDirectory
 - Test numeric client addresses without reverse DNS assumptions
 - transcode: fix build with ffmpeg 7.0
 - Update Network Wrapper

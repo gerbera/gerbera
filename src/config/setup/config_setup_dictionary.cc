@@ -82,7 +82,10 @@ bool ConfigDictionarySetup::createOptionFromNode(
     return true;
 }
 
-void ConfigDictionarySetup::makeOption(const pugi::xml_node& root, const std::shared_ptr<Config>& config, const std::map<std::string, std::string>* arguments)
+void ConfigDictionarySetup::makeOption(
+    const pugi::xml_node& root,
+    const std::shared_ptr<Config>& config,
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (arguments && arguments->find("tolower") != arguments->end()) {
         tolower = arguments->at("tolower") == "true";
@@ -157,7 +160,7 @@ bool ConfigDictionarySetup::updateDetail(
     const std::string& optItem,
     std::string& optValue,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (startswith(optItem, xpath) && optionValue) {
         auto value = std::dynamic_pointer_cast<DictionaryOption>(optionValue);
@@ -339,8 +342,11 @@ void ConfigKeyedDictionarySetup::bindDatabaseKeys(std::vector<ConfigValue>& entr
     entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const auto& entry) { return skipped.count(entry.item); }), entries.end());
 }
 
-bool ConfigKeyedDictionarySetup::updateDetail(const std::string& item, std::string& value, const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+bool ConfigKeyedDictionarySetup::updateDetail(
+    const std::string& item,
+    std::string& value,
+    const std::shared_ptr<Config>& config,
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     const auto indices = extractIndexList(item);
     if (indices.size() != 1 || !optionValue)

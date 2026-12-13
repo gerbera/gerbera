@@ -88,14 +88,14 @@ public:
     void makeOption(
         const pugi::xml_node& root,
         const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
+        const std::optional<std::map<std::string, std::string>> arguments = {}) override;
 
     bool createNodeFromDefaults(const std::shared_ptr<pugi::xml_node>& result) const override;
     bool updateDetail(
         const std::string& optItem,
         std::string& optValue,
         const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
+        const std::optional<std::map<std::string, std::string>> arguments = {}) override;
 
     std::string getItemPath(
         const std::vector<std::size_t>& indexList,

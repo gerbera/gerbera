@@ -71,7 +71,7 @@ bool ConfigArraySetup::createOptionFromNode(
 void ConfigArraySetup::makeOption(
     const pugi::xml_node& root,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     newOption(getXmlContent(getXmlElement(root), config));
     setOption(config);
@@ -126,7 +126,7 @@ bool ConfigArraySetup::updateDetail(
     const std::string& optItem,
     std::string& optValue,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (startswith(optItem, xpath) && optionValue) {
         auto value = std::dynamic_pointer_cast<ArrayOption>(optionValue);

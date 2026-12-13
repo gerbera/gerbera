@@ -153,12 +153,12 @@ public:
     void makeOption(
         const pugi::xml_node& root,
         const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
+        const std::optional<std::map<std::string, std::string>> arguments = {}) override;
 
     void makeOption(
         std::string optValue,
         const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
+        const std::optional<std::map<std::string, std::string>> arguments = {}) override;
 
     T getXmlContent(
         const pugi::xml_node& root,

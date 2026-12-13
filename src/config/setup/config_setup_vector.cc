@@ -88,7 +88,7 @@ bool ConfigVectorSetup::createOptionFromNode(
 void ConfigVectorSetup::makeOption(
     const pugi::xml_node& root,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (arguments && arguments->find("tolower") != arguments->end()) {
         tolower = arguments->at("tolower") == "true";
@@ -147,7 +147,7 @@ bool ConfigVectorSetup::updateDetail(
     const std::string& optItem,
     std::string& optValue,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (startswith(optItem, xpath) && optionValue) {
         auto value = std::dynamic_pointer_cast<VectorOption>(optionValue);

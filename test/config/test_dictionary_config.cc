@@ -242,12 +242,12 @@ TEST_F(DictionaryConfigUpgrade, RestoresLegacyWritableDirectoriesAtTheirOriginal
     const auto flag = rows + "[4]/attribute::recursive";
     const Mappings arguments { { "status", "" } };
     std::string value = "no";
-    EXPECT_TRUE(setup->updateDetail(flag, value, activeConfig, &arguments));
+    EXPECT_TRUE(setup->updateDetail(flag, value, activeConfig, arguments));
     expected["/extra"] = "no";
     value = "relative";
-    EXPECT_FALSE(setup->updateDetail(rows + "[0]/attribute::name", value, activeConfig, &arguments));
+    EXPECT_FALSE(setup->updateDetail(rows + "[0]/attribute::name", value, activeConfig, arguments));
     value = "sometimes";
-    EXPECT_THROW(setup->updateDetail(flag, value, activeConfig, &arguments), std::runtime_error);
+    EXPECT_THROW(setup->updateDetail(flag, value, activeConfig, arguments), std::runtime_error);
     EXPECT_THROW(setup->makeOption(value, activeConfig), std::runtime_error);
     EXPECT_EQ(activeConfig->getDictionaryOption(id), expected);
 }
