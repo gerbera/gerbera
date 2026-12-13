@@ -104,7 +104,8 @@ public:
     /// @brief Write property with 64-bit number value to object
     /// @param name of property
     /// @param value of property
-    void setNumberProperty(const std::string& name, double value);
+    template <typename T>
+    void setNumberProperty(const std::string& name, T value);
     /// @brief Write property with boolean value to object
     /// @param name of property
     /// @param value of property: write 1 if true 0 else

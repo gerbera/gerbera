@@ -26,9 +26,12 @@
 
 #ifdef HAVE_JS
 
+#include <cmath>
 #include <duktape.h>
 #include <functional>
+#include <limits>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 class ScriptProperty {
@@ -49,7 +52,26 @@ public:
     std::vector<int> getIntArrayValue() const;
     std::string getStringValue(const std::string& defValue = "") const;
     int getIntValue(int defValue) const;
-    double getNumberValue(double defValue) const;
+    /// @brief T must be explicit; NaN/inf/out-of-range return defValue
+    template <typename T>
+    T getNumberValue(std::common_type_t<T> defValue) const
+    {
+        static_assert(std::is_arithmetic_v<T>);
+
+        if (!isValid() || duk_is_null_or_undefined(ctx, index))
+            return defValue;
+
+        auto value = duk_to_number(ctx, index);
+
+        if constexpr (std::is_integral_v<T>) {
+            if (!std::isfinite(value) || value < static_cast<double>(std::numeric_limits<T>::min()) || value >= static_cast<double>(std::numeric_limits<T>::max()))
+                return defValue;
+        }
+
+        return static_cast<T>(value);
+    }
+
+
     int getBoolValue() const;
     std::vector<std::string> getPropertyNames() const;
     void getObject(const std::function<void()>& objectHandler) const
