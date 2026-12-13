@@ -10,6 +10,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CTEST_PARALLEL_LEVEL: 4
+
 jobs:
   cpp:
     # ubuntu-latest is not latest....
@@ -85,9 +88,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.conan2
-          key: ${{ runner.os }}-conan2-${{ matrix.compiler.name }}-${{ hashFiles('conanfile.py') }}-${{ hashFiles('conan/*') }}
+          key: ${{ runner.os }}-conan2-v2-${{ matrix.compiler.name }}-${{ hashFiles('conanfile.py') }}-${{ hashFiles('conan/*') }}
           restore-keys: |
-            - ${{ runner.os }}-conan2-${{ matrix.compiler.name }}-
+            ${{ runner.os }}-conan2-v2-${{ matrix.compiler.name }}-
       - name: build and test
         run: |
           # Remove existing package if it comes from the cache, otherwise
@@ -96,8 +99,9 @@ jobs:
           conan create -pr ./conan/dev -o='gerbera/*:icu=${{ matrix.compiler.icu }}' -o='gerbera/*:postgres=${{ matrix.compiler.pq }}' -o='gerbera/*:libsystemd=${{ matrix.compiler.systemd }}' --build=missing --version dev .
       - name: cleanup
         run: |
-          # Remove build directories before creating a cache.
-          conan remove '*' -c
+          # Keep built dependencies, drop build folders and gerbera.
+          conan cache clean '*' --build --temp --source --download
+          conan remove 'gerbera/*' -c
 
   head-check:
     strategy:
@@ -148,7 +152,7 @@ jobs:
                 -DWITH_MYSQL=0 -DWITH_PGSQL=0 -DBUILD_DOC=0 -DBUILD_CHANGELOG=0
             cmake --build build -j$(nproc) --verbose
             cd build
-            ctest --output-on-failure
+            ctest --output-on-failure -j$(sysctl -n hw.ncpu)
             $GITHUB_WORKSPACE/build/gerbera --compile-info
 
   OmniOS:
