@@ -350,7 +350,11 @@ bool ConfigAutoscanSetup::updateItem(
     return false;
 }
 
-bool ConfigAutoscanSetup::updateDetail(const std::string& optItem, std::string& optValue, const std::shared_ptr<Config>& config, const std::map<std::string, std::string>* arguments)
+bool ConfigAutoscanSetup::updateDetail(
+    const std::string& optItem,
+    std::string& optValue,
+    const std::shared_ptr<Config>& config,
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     auto uPath = getUniquePath();
 
@@ -390,7 +394,7 @@ bool ConfigAutoscanSetup::updateDetail(const std::string& optItem, std::string& 
 void ConfigAutoscanSetup::makeOption(
     const pugi::xml_node& root,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (arguments && arguments->find("hiddenFiles") != arguments->end()) {
         hiddenFiles = arguments->at("hiddenFiles") == "true";

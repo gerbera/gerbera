@@ -33,6 +33,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace pugi {
@@ -223,20 +224,20 @@ public:
     virtual void makeOption(
         const pugi::xml_node& root,
         const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr);
+        const std::optional<std::map<std::string, std::string>> arguments = {});
 
     /// @brief Gererate Option from config value
     virtual void makeOption(
         std::string optValue,
         const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr);
+        const std::optional<std::map<std::string, std::string>> arguments = {});
 
     /// @brief Update Option from Web UI or Database
     virtual bool updateDetail(
         const std::string& optItem,
         std::string& optValue,
         const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr)
+        const std::optional<std::map<std::string, std::string>> arguments = {})
     {
         return false;
     }

@@ -37,7 +37,7 @@ template <typename T, class OptionClass>
 void ConfigIntegerSetup<T, OptionClass>::makeOption(
     const pugi::xml_node& root,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     newOption(getXmlContent(root, config));
     setOption(config);
@@ -47,7 +47,7 @@ template <typename T, class OptionClass>
 void ConfigIntegerSetup<T, OptionClass>::makeOption(
     std::string optValue,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     try {
         if (rawCheck) {

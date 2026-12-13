@@ -142,13 +142,19 @@ pugi::xpath_node_set ConfigSetup::getXmlTree(const pugi::xml_node& element) cons
     return element.select_nodes(xpath);
 }
 
-void ConfigSetup::makeOption(const pugi::xml_node& root, const std::shared_ptr<Config>& config, const std::map<std::string, std::string>* arguments)
+void ConfigSetup::makeOption(
+    const pugi::xml_node& root,
+    const std::shared_ptr<Config>& config,
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     optionValue = std::make_shared<Option>("");
     setOption(config);
 }
 
-void ConfigSetup::makeOption(std::string optValue, const std::shared_ptr<Config>& config, const std::map<std::string, std::string>* arguments)
+void ConfigSetup::makeOption(
+    std::string optValue,
+    const std::shared_ptr<Config>& config,
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     optionValue = std::make_shared<Option>(std::move(optValue));
     setOption(config);

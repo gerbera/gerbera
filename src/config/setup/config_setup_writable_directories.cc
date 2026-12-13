@@ -42,8 +42,10 @@ static bool validWritableDirectory(const std::string& path)
     return path == "*" || std::filesystem::path(path).is_absolute();
 }
 
-void ConfigWritableDirectoriesSetup::makeOption(const pugi::xml_node& root, const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>*)
+void ConfigWritableDirectoriesSetup::makeOption(
+    const pugi::xml_node& root,
+    const std::shared_ptr<Config>& config,
+    const std::optional<std::map<std::string, std::string>>)
 {
     auto directories = std::make_shared<WritableDirectoryOption>();
     auto section = getXmlElement(root);
@@ -64,14 +66,19 @@ void ConfigWritableDirectoriesSetup::makeOption(const pugi::xml_node& root, cons
     setOption(config);
 }
 
-void ConfigWritableDirectoriesSetup::makeOption(std::string, const std::shared_ptr<Config>&,
-    const std::map<std::string, std::string>*)
+void ConfigWritableDirectoriesSetup::makeOption(
+    std::string,
+    const std::shared_ptr<Config>&,
+    const std::optional<std::map<std::string, std::string>>)
 {
     throw_std_runtime_error("{} requires add-path entries", xpath);
 }
 
-bool ConfigWritableDirectoriesSetup::updateDetail(const std::string& item, std::string& value, const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+bool ConfigWritableDirectoriesSetup::updateDetail(
+    const std::string& item,
+    std::string& value,
+    const std::shared_ptr<Config>& config,
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     const auto indices = extractIndexList(item);
     if (indices.size() != 1 || !optionValue)

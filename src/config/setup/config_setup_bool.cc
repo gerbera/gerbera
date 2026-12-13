@@ -42,7 +42,7 @@
 void ConfigBoolSetup::makeOption(
     const pugi::xml_node& root,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     newOption(getXmlContent(root, config));
     setOption(config);
@@ -66,7 +66,7 @@ bool ConfigBoolSetup::isTrue(std::string_view value)
 void ConfigBoolSetup::makeOption(
     std::string optValue,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (!validateTrueFalse(optValue) && !validateYesNo(optValue))
         throw_std_runtime_error("Invalid {} value '{}'", xpath, optValue);

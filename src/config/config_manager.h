@@ -170,7 +170,7 @@ protected:
     std::shared_ptr<ConfigOption> setOption(
         const pugi::xml_node& root,
         ConfigVal option,
-        const std::map<std::string, std::string>* arguments = nullptr);
+        const std::optional<std::map<std::string, std::string>> arguments = {});
     /// @brief load all modules referenced with "from-file"
     void expandFiles(pugi::xml_node& parent);
     /// @brief cache all nodes from config file

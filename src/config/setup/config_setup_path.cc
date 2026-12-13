@@ -124,7 +124,7 @@ fs::path ConfigPathSetup::resolvePath(fs::path path) const
     return path;
 }
 
-void ConfigPathSetup::loadArguments(const std::map<std::string, std::string>* arguments)
+void ConfigPathSetup::loadArguments(const std::optional<std::map<std::string, std::string>> arguments)
 {
     if (arguments) {
         if (arguments->find("isFile") != arguments->end()) {
@@ -153,7 +153,7 @@ void ConfigPathSetup::setFlag(bool hasFlag, ConfigPathArguments flag)
 void ConfigPathSetup::makeOption(
     const pugi::xml_node& root,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     loadArguments(arguments);
     auto optValue = ConfigSetup::getXmlContent(root, config, true);
@@ -164,7 +164,7 @@ void ConfigPathSetup::makeOption(
 void ConfigPathSetup::makeOption(
     std::string optValue,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     loadArguments(arguments);
     newOption(optValue);

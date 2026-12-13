@@ -47,14 +47,17 @@ LongOptionType ConfigTimeSetup::getXmlContent(
 void ConfigTimeSetup::makeOption(
     const pugi::xml_node& root,
     const std::shared_ptr<Config>& config,
-    const std::map<std::string, std::string>* arguments)
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     auto optValue = ConfigSetup::getXmlContent(root, config, true);
     newOption(optValue);
     setOption(config);
 }
 
-void ConfigTimeSetup::makeOption(std::string optValue, const std::shared_ptr<Config>& config, const std::map<std::string, std::string>* arguments)
+void ConfigTimeSetup::makeOption(
+    std::string optValue,
+    const std::shared_ptr<Config>& config,
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     newOption(optValue);
     setOption(config);

@@ -99,7 +99,10 @@ std::shared_ptr<Config> ConfigManager::getSelf()
     return shared_from_this();
 }
 
-std::shared_ptr<ConfigOption> ConfigManager::setOption(const pugi::xml_node& root, ConfigVal option, const std::map<std::string, std::string>* arguments)
+std::shared_ptr<ConfigOption> ConfigManager::setOption(
+    const pugi::xml_node& root,
+    ConfigVal option,
+    const std::optional<std::map<std::string, std::string>> arguments)
 {
     auto co = definition->findConfigSetup(option);
     auto self = getSelf();
@@ -338,7 +341,7 @@ void ConfigManager::load(const fs::path& userHome, const std::string& database)
     {
         bool clEn = setOption(root, ConfigVal::CLIENTS_LIST_ENABLED)->getBoolOption();
         std::map<std::string, std::string> args = { { "isEnabled", clEn ? "true" : "false" } };
-        setOption(root, ConfigVal::CLIENTS_LIST, &args);
+        setOption(root, ConfigVal::CLIENTS_LIST, args);
     }
 
     setOption(root, ConfigVal::IMPORT_HIDDEN_FILES);
@@ -346,7 +349,7 @@ void ConfigManager::load(const fs::path& userHome, const std::string& database)
     {
         bool csens = setOption(root, ConfigVal::IMPORT_MAPPINGS_EXTENSION_TO_MIMETYPE_CASE_SENSITIVE)->getBoolOption();
         std::map<std::string, std::string> args = { { "tolower", fmt::to_string(!csens) } };
-        setOption(root, ConfigVal::IMPORT_MAPPINGS_EXTENSION_TO_MIMETYPE_LIST, &args);
+        setOption(root, ConfigVal::IMPORT_MAPPINGS_EXTENSION_TO_MIMETYPE_LIST, args);
     }
 
     std::string defaultCharSet = DEFAULT_FILESYSTEM_CHARSET;
@@ -396,13 +399,13 @@ void ConfigManager::load(const fs::path& userHome, const std::string& database)
             { "hiddenFiles", getBoolOption(ConfigVal::IMPORT_HIDDEN_FILES) ? "true" : "false" },
             { "followSymlinks", getBoolOption(ConfigVal::IMPORT_FOLLOW_SYMLINKS) ? "true" : "false" },
         };
-        setOption(root, ConfigVal::IMPORT_AUTOSCAN_TIMED_LIST, &args);
+        setOption(root, ConfigVal::IMPORT_AUTOSCAN_TIMED_LIST, args);
 
 #ifdef HAVE_INOTIFY
         auto useInotify = setOption(root, ConfigVal::IMPORT_AUTOSCAN_USE_INOTIFY)->getBoolOption();
 
         if (useInotify) {
-            setOption(root, ConfigVal::IMPORT_AUTOSCAN_INOTIFY_LIST, &args);
+            setOption(root, ConfigVal::IMPORT_AUTOSCAN_INOTIFY_LIST, args);
         } else {
             setOption({}, ConfigVal::IMPORT_AUTOSCAN_INOTIFY_LIST); // set empty list
         }
@@ -413,7 +416,7 @@ void ConfigManager::load(const fs::path& userHome, const std::string& database)
     auto trEn = setOption(root, ConfigVal::TRANSCODING_TRANSCODING_ENABLED)->getBoolOption();
     {
         std::map<std::string, std::string> args = { { "isEnabled", trEn ? "true" : "false" } };
-        setOption(root, ConfigVal::TRANSCODING_PROFILE_LIST, &args);
+        setOption(root, ConfigVal::TRANSCODING_PROFILE_LIST, args);
     }
 
 #ifdef HAVE_CURL
@@ -605,7 +608,7 @@ void ConfigManager::updateConfigFromDatabase(const std::shared_ptr<Database>& da
                         }
                     } else if (statusList.back() == STATUS_REMOVED || statusList.back() == STATUS_ADDED || statusList.back() == STATUS_MANUAL) {
                         std::map<std::string, std::string> arguments { { "status", cfgValue.status } };
-                        if (!cs->updateDetail(cfgValue.item, parValue, self, &arguments)) {
+                        if (!cs->updateDetail(cfgValue.item, parValue, self, arguments)) {
                             log_error("unhandled {} option {} != {}", cfgValue.status, cfgValue.item, cs->xpath);
                         }
                     }

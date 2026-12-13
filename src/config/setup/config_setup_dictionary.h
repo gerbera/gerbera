@@ -114,12 +114,12 @@ public:
     void makeOption(
         const pugi::xml_node& root,
         const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
+        const std::optional<std::map<std::string, std::string>> arguments = {}) override;
 
     bool updateDetail(
         const std::string& optItem, std::string& optValue,
         const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
+        const std::optional<std::map<std::string, std::string>> arguments = {}) override;
 
     std::string getItemPath(
         const std::vector<std::size_t>& indexList,
@@ -147,8 +147,11 @@ public:
     using ConfigDictionarySetup::ConfigDictionarySetup;
     std::string getOriginalKey(const std::string& item, const std::string& value) override;
     void bindDatabaseKeys(std::vector<ConfigValue>& entries, const std::shared_ptr<Config>& config);
-    bool updateDetail(const std::string& item, std::string& value, const std::shared_ptr<Config>& config,
-        const std::map<std::string, std::string>* arguments = nullptr) override;
+    bool updateDetail(
+        const std::string& item,
+        std::string& value,
+        const std::shared_ptr<Config>& config,
+        const std::optional<std::map<std::string, std::string>> arguments = {}) override;
 };
 
 #endif // __CONFIG_SETUP_DICTIONARY_H__
