@@ -345,7 +345,8 @@ if [[ (! -f "${deb_name}") || "${my_sys}" == "HEAD" ]]; then
   set -euEo pipefail
 
   echo "::group::Building gerbera"
-  cmake "${ROOT_DIR}" --preset="${cmake_preset}" \
+  if [[ -n "${CCACHE_DIR:-}" ]]; then sudo apt-get install -y ccache; fi
+  cmake "${ROOT_DIR}" --preset="${cmake_preset}" ${CCACHE_DIR:+-DCMAKE_CXX_COMPILER_LAUNCHER=ccache} \
     -DWITH_SYSTEMD=${WITH_SYSTEMD} \
     -DWITH_PGSQL=${WITH_POSTGRES} \
     -DINSTALL_ICONS=${INSTALL_ICONS} \
@@ -380,7 +381,7 @@ if [[ "${lsb_distro}" != "Raspbian" && "${lsb_codename}_${deb_arch}" != "focal_a
     fi
   else
     echo "::group::Testing gerbera"
-    ctest --output-on-failure
+    ctest --output-on-failure -j"$(nproc)"
     echo "::endgroup::"
   fi
 fi

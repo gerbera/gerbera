@@ -54,8 +54,6 @@ else()
 endif()
 
 target_compile_definitions(testscripting PRIVATE SCRIPTS_DIR="${CMAKE_SOURCE_DIR}/scripts")
-add_dependencies(testscripting libgerbera gerbera)
-
 include(GoogleTest)
 gtest_discover_tests(testscripting DISCOVERY_TIMEOUT 60 TEST_LIST GRB_SCRIPTING_TESTS)
 

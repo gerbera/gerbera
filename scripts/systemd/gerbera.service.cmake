@@ -8,7 +8,7 @@ Type=simple
 NotifyAccess=all
 User=gerbera
 Group=gerbera
-ExecStart=${CMAKE_INSTALL_PREFIX}/bin/gerbera -c /etc/gerbera/config.xml --syslog
+ExecStart=${GERBERA_FULL_BINDIR}/gerbera -c /etc/gerbera/config.xml --syslog
 Restart=on-failure
 RestartSec=5
 

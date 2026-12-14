@@ -69,7 +69,7 @@ function(generate_compile_info)
 
         # Get the tag
         execute_process(
-            COMMAND git describe --tags
+            COMMAND git describe --tags --always
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
             OUTPUT_VARIABLE GIT_TAG
             OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -80,6 +80,24 @@ function(generate_compile_info)
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
             OUTPUT_VARIABLE GIT_COMMIT_HASH
             OUTPUT_STRIP_TRAILING_WHITESPACE)
+
+        # Reconfigure when HEAD or its branch moves
+        execute_process(
+            COMMAND git rev-parse --git-path HEAD --git-path ${GIT_BRANCH} --git-path packed-refs
+                    --git-path logs/HEAD
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            OUTPUT_VARIABLE GIT_REF_FILES
+            OUTPUT_STRIP_TRAILING_WHITESPACE)
+        string(REPLACE "\n" ";" GIT_REF_FILES "${GIT_REF_FILES}")
+        foreach(ref_file IN LISTS GIT_REF_FILES)
+            get_filename_component(ref_file "${ref_file}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+            if(EXISTS "${ref_file}")
+                set_property(
+                    DIRECTORY
+                    APPEND
+                    PROPERTY CMAKE_CONFIGURE_DEPENDS "${ref_file}")
+            endif()
+        endforeach()
     else()
         set(GIT_TAG "")
         set(GIT_BRANCH "")

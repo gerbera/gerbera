@@ -26,6 +26,10 @@
 #ifndef GERBERA_SQLITE_CONFIG_FAKE_H
 #define GERBERA_SQLITE_CONFIG_FAKE_H
 
+#include "config/config.h"
+#include "config/config_val.h"
+#include "database/database.h"
+
 class SqliteConfigFake : public Config {
 public:
     fs::path getConfigFilename() const override { return {}; }

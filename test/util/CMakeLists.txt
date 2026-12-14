@@ -44,8 +44,6 @@ else()
     target_link_libraries(testutil PRIVATE libgerbera GTest::gmock)
 endif()
 
-add_dependencies(testutil libgerbera gerbera)
-
 include(GoogleTest)
 gtest_discover_tests(testutil DISCOVERY_TIMEOUT 60 TEST_LIST GRB_UTIL_TESTS)
 

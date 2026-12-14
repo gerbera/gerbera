@@ -45,7 +45,6 @@ if(NOT TARGET GTest::gmock)
 else()
     target_link_libraries(testdb PRIVATE libgerbera GTest::gmock)
 endif()
-add_dependencies(testdb libgerbera gerbera)
 
 include(GoogleTest)
 gtest_discover_tests(testdb DISCOVERY_TIMEOUT 60 TEST_LIST GRB_DB_TESTS)

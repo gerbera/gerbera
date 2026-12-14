@@ -63,6 +63,15 @@ jobs:
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
 
+      # Emulated builds only
+      - name: Cache ccache
+        if: matrix.arch == 'linux/arm/v7'
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-deb-${{ matrix.os-ver }}-${{ github.sha }}
+          restore-keys: ccache-deb-${{ matrix.os-ver }}-
+
       - name: Build and upload deb
         env:
           DEB_UPLOAD_ACCESS_KEY_ID: ${{ secrets.DEB_UPLOAD_ACCESS_KEY_ID }}
@@ -80,6 +89,8 @@ jobs:
             -e PKG_SIGNING_KEY_ID \
             -e DEB_UPLOAD_ENDPOINT \
             -e GH_ACTIONS=y \
+            -e CCACHE_DIR=${{ matrix.arch == 'linux/arm/v7' && '/build/.ccache' || '' }} \
+            -e CCACHE_MAXSIZE=300M \
             -e GH_EVENT="${{ github.event_name }}" \
             -v "$(pwd):/build" \
             -w /build \
