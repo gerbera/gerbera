@@ -146,7 +146,7 @@ enum class MetadataFields {
 using MetadataIterator = EnumIterator<MetadataFields, MetadataFields::M_TITLE, MetadataFields::M_MAX>;
 
 /// @brief Define single valued metadata
-const static auto mt_single = std::map<MetadataFields, bool> {
+inline const auto mt_single = std::map<MetadataFields, bool> {
     std::pair(MetadataFields::M_TITLE, true),
     std::pair(MetadataFields::M_ARTIST, false),
     std::pair(MetadataFields::M_ALBUM, true),

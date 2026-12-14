@@ -194,6 +194,15 @@ if(FFMPEG_INCLUDE_DIR
     endif()
 endif()
 
+# Fail REQUIRED lookups without a usable target
+if(TARGET PkgConfig::FFMPEG)
+    set(FFMPEG_TARGET PkgConfig::FFMPEG)
+endif()
+include(FindPackageHandleStandardArgs)
+find_package_handle_standard_args(
+    FFMPEG
+    REQUIRED_VARS FFMPEG_TARGET)
+
 mark_as_advanced(
     FFMPEG_INCLUDE_DIR
     FFMPEG_avformat_LIBRARY

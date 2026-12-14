@@ -188,7 +188,7 @@ std::vector<std::string> UpnpXMLBuilder::addPropertyList(
     ConfigVal itemProps,
     ConfigVal nsProp) const
 {
-    auto namespaceMap = objectNamespaces.at(nsProp);
+    const auto& namespaceMap = objectNamespaces.at(nsProp);
     for (auto&& [xmlns, uri] : namespaceMap) {
         result.append_attribute(fmt::format("xmlns:{}", xmlns).c_str()) = uri.c_str();
     }
@@ -196,9 +196,11 @@ std::vector<std::string> UpnpXMLBuilder::addPropertyList(
     std::vector<std::string> propNames;
     for (auto&& [tag, field] : propertyMap) {
         auto metaField = MetaEnumMapper::remapMetaDataField(field);
+        const bool hasMetaField = metaField != MetadataFields::M_MAX;
+        const auto metaName = hasMetaField ? MetaEnumMapper::getMetaFieldName(metaField) : std::string();
         bool wasMeta = false;
         for (auto&& [mkey, mvalue] : meta) {
-            if ((metaField != MetadataFields::M_MAX && mkey == MetaEnumMapper::getMetaFieldName(metaField)) || mkey == field) {
+            if ((hasMetaField && mkey == metaName) || mkey == field) {
                 propNames.push_back(addField(result, filter, tag, formatXmlString(xmlFormat, mvalue)));
                 wasMeta = true;
             }
@@ -451,7 +453,9 @@ void UpnpXMLBuilder::renderObject(
     }
 #endif
 
-    auto auxData = obj->getAuxData();
+    // Copy only when play stats are added
+    const auto* auxData = &obj->getAuxData();
+    std::map<std::string, std::string> playAux;
     auto mvMeta = multiValue;
     auto simpleDate = false;
 
@@ -513,15 +517,17 @@ void UpnpXMLBuilder::renderObject(
         // add playback statistics
         auto playStatus = item->getPlayStatus();
         if (playStatus) {
-            auxData[UPNP_SEARCH_PLAY_COUNT] = fmt::format("{}", playStatus->getPlayCount());
-            auxData[UPNP_SEARCH_LAST_PLAYED] = grbLocaltime("{:%Y-%m-%dT%H:%M:%S}", playStatus->getLastPlayed());
-            auxData["upnp:lastPlaybackPosition"] = fmt::format("{}", millisecondsToHMSF(playStatus->getLastPlayedPosition().count()));
-            propNames.push_back(addField(result, objFilter, UPNP_SEARCH_PLAY_COUNT, auxData[UPNP_SEARCH_PLAY_COUNT]));
-            propNames.push_back(addField(result, objFilter, UPNP_SEARCH_LAST_PLAYED, auxData[UPNP_SEARCH_LAST_PLAYED]));
-            propNames.push_back(addField(result, objFilter, "upnp:lastPlaybackPosition", auxData["upnp:lastPlaybackPosition"]));
+            playAux = *auxData;
+            playAux[UPNP_SEARCH_PLAY_COUNT] = fmt::format("{}", playStatus->getPlayCount());
+            playAux[UPNP_SEARCH_LAST_PLAYED] = grbLocaltime("{:%Y-%m-%dT%H:%M:%S}", playStatus->getLastPlayed());
+            playAux["upnp:lastPlaybackPosition"] = fmt::format("{}", millisecondsToHMSF(playStatus->getLastPlayedPosition().count()));
+            propNames.push_back(addField(result, objFilter, UPNP_SEARCH_PLAY_COUNT, playAux[UPNP_SEARCH_PLAY_COUNT]));
+            propNames.push_back(addField(result, objFilter, UPNP_SEARCH_LAST_PLAYED, playAux[UPNP_SEARCH_LAST_PLAYED]));
+            propNames.push_back(addField(result, objFilter, "upnp:lastPlaybackPosition", playAux["upnp:lastPlaybackPosition"]));
+            auxData = &playAux;
         }
 
-        auto propNamesMeta = addPropertyList(xmlFormat, result, objFilter, meta, auxData, itemProps, nsProp);
+        auto propNamesMeta = addPropertyList(xmlFormat, result, objFilter, meta, *auxData, itemProps, nsProp);
         propNames.insert(propNames.end(), propNamesMeta.begin(), propNamesMeta.end());
         addResources(item, result, resFilter, quirks);
 
@@ -537,7 +543,7 @@ void UpnpXMLBuilder::renderObject(
         // add metadata
         log_debug("container is class: {}", upnpClass.c_str());
         auto&& meta = obj->getMetaData();
-        propNames = addPropertyList(xmlFormat, result, cntFilter, meta, auxData, itemProps, nsProp);
+        propNames = addPropertyList(xmlFormat, result, cntFilter, meta, *auxData, itemProps, nsProp);
         if (startswith(upnpClass, UPNP_CLASS_MUSIC_ALBUM) || startswith(upnpClass, UPNP_CLASS_MUSIC_ARTIST) || startswith(upnpClass, UPNP_CLASS_CONTAINER) || startswith(upnpClass, UPNP_CLASS_PLAYLIST_CONTAINER)) {
             auto url = renderContainerImageURL(cont);
             if (url) {

@@ -1,6 +1,10 @@
 name: Minimal
 
 on:
+  # master seeds the ccache that PRs restore
+  push:
+    branches:
+      - master
   pull_request:
     branches:
       - master
@@ -85,6 +89,7 @@ jobs:
           arch: ${{matrix.platform}}
           packages: >
             build-base
+            ccache
             cmake
             duktape-dev
             fmt-dev
@@ -101,10 +106,18 @@ jobs:
             util-linux-dev
             zlib-dev
 
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.platform }}-${{ matrix.branch }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.platform }}-${{ matrix.branch }}-
+
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja --preset=minimal
+          export CCACHE_DIR=$PWD/.ccache CCACHE_MAXSIZE=300M CCACHE_COMPILERCHECK=content
+          cmake -S . -B build -G Ninja --preset=minimal -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DGERBERA_UNITY_BUILD=ON
           cmake --build build -j$(nproc) --verbose
+          ccache -s
 
       - name: Test
         run: |

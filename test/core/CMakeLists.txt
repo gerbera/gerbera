@@ -49,10 +49,10 @@ else()
 endif()
 
 target_compile_definitions(testcore PRIVATE CMAKE_BINARY_DIR="$<TARGET_FILE_DIR:gerbera>")
-target_compile_definitions(testcore PRIVATE COMPILE_INFO="${COMPILE_INFO}")
-target_compile_definitions(testcore PRIVATE GIT_BRANCH="${GIT_BRANCH}")
-target_compile_definitions(testcore PRIVATE GIT_COMMIT_HASH="${GIT_COMMIT_HASH}")
-add_dependencies(testcore libgerbera gerbera)
+set_property(SOURCE test_server.cc PROPERTY COMPILE_DEFINITIONS GIT_BRANCH="${GIT_BRANCH}"
+                                            GIT_COMMIT_HASH="${GIT_COMMIT_HASH}")
+# Tests run the gerbera binary
+add_dependencies(testcore gerbera)
 
 gtest_discover_tests(testcore DISCOVERY_TIMEOUT 60 TEST_LIST GRB_CORE_TESTS)
 

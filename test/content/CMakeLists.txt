@@ -37,7 +37,8 @@ if(NOT TARGET GTest::gmock)
 else()
     target_link_libraries(testcontent PRIVATE libgerbera GTest::gmock)
 endif()
-add_dependencies(testcontent libgerbera gerbera)
+# Tests run the gerbera binary
+add_dependencies(testcontent gerbera)
 
 target_compile_definitions(
     testcontent

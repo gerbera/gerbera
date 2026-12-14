@@ -44,7 +44,8 @@
 #include <map>
 #endif
 
-#define log_debug SPDLOG_TRACE
+// Skip argument evaluation when disabled
+#define log_debug(...) (spdlog::should_log(spdlog::level::trace) ? SPDLOG_TRACE(__VA_ARGS__) : void())
 #define log_vdebug(...) (void)0
 #define log_none(...) (void)0
 #define log_dbg SPDLOG_TRACE
@@ -139,13 +140,18 @@ private:
 #define log_facility(fac, ...) GrbLogger::Logger.isDebugging((fac)) ? log_faci(__VA_ARGS__) : log_dbg(__VA_ARGS__)
 #define log_facility2(fac, fac2, ...) GrbLogger::Logger.isDebugging((fac), (fac2)) ? log_faci(__VA_ARGS__) : log_none(__VA_ARGS__)
 
+// Default facility, keeps unity builds independent of include order
+#ifndef GRB_LOG_FAC
+#define GRB_LOG_FAC GrbLogFacility::util
+#endif
+
 #ifdef GRB_LOG_FAC
 
 #undef log_debug
 #undef log_vdebug
 
 #define IS_DEBUGGING GrbLogger::Logger.isDebugging(GRB_LOG_FAC)
-#define log_debug(...) log_facility(GRB_LOG_FAC, __VA_ARGS__)
+#define log_debug(...) ((IS_DEBUGGING ? spdlog::should_log(spdlog::level::debug) : spdlog::should_log(spdlog::level::trace)) ? (log_facility(GRB_LOG_FAC, __VA_ARGS__)) : void())
 #define log_vdebug(...) log_facility2(GRB_LOG_FAC, GrbLogFacility::verbose, __VA_ARGS__)
 
 #else

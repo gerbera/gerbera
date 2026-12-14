@@ -50,7 +50,7 @@ function(_lfs_check_compiler_option var options definitions libraries)
     set(CMAKE_REQUIRED_QUIET 1)
     set(CMAKE_REQUIRED_FLAGS ${CMAKE_REQUIRED_FLAGS} ${options})
     set(CMAKE_REQUIRED_DEFINITIONS ${CMAKE_REQUIRED_DEFINITIONS} ${definitions})
-    set(CMAKE_REQUIRED_LIBRARIES ${CMAKE_REQUIRED_DEFINITIONS} ${libraries})
+    set(CMAKE_REQUIRED_LIBRARIES ${CMAKE_REQUIRED_LIBRARIES} ${libraries})
 
     message(STATUS "Looking for LFS support using ${options} ${definitions} ${libraries}")
     check_cxx_source_compiles("${_lfs_test_source}" ${var})

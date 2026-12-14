@@ -23,7 +23,6 @@
 # ~~~
 
 cmake_minimum_required(VERSION 3.19 FATAL_ERROR)
-cmake_policy(VERSION 3.13)
 
 # Only set for release tags. You should only see version "git" when built from a git snapshot
 # tarball
@@ -37,20 +36,19 @@ project(
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
-# If Conan stuff is present, load it
-include(${CMAKE_BINARY_DIR}/conanbuildinfo.cmake OPTIONAL)
-if(COMMAND conan_basic_setup)
-    # Prefer the conan FindModules
-    list(PREPEND CMAKE_MODULE_PATH ${CMAKE_BINARY_DIR})
-    conan_basic_setup(TARGETS)
+# Optimized unless asked otherwise
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE
+        Release
+        CACHE STRING "Build type" FORCE)
 endif()
 
-# set(CMAKE_INSTALL_PREFIX /usr/local)
-set(CMAKE_INSTALL_BINDIR bin)
-set(CMAKE_INSTALL_DATADIR share/gerbera)
-set(CMAKE_INSTALL_MANDIR share/man/man1)
-
 # cmake-format: off
+# Install defaults, overridable with -D
+set(CMAKE_INSTALL_BINDIR bin CACHE STRING "User executables")
+set(CMAKE_INSTALL_DATADIR share/gerbera CACHE STRING "Read-only data")
+set(CMAKE_INSTALL_MANDIR share/man/man1 CACHE STRING "Man pages")
+
 option(WITH_NPUPNP            "Use npupnp instead of libupnp" OFF)
 option(WITH_MAGIC             "Use libmagic to identify file mime types" ON)
 option(WITH_MYSQL             "Store media information in MySQL DB" OFF)
@@ -81,7 +79,14 @@ option(BUILD_CHANGELOG        "Build 'changelog.gz' file for Debian packages" OF
 
 # For building packages without depending on the old system libupnp
 option(STATIC_LIBUPNP         "Link to libupnp statically" OFF)
+
+option(GERBERA_UNITY_BUILD    "Unity build of libgerbera, faster compile" OFF)
+option(GERBERA_LTO            "Link time optimization" OFF)
 # cmake-format: on
+
+# Add the automatically determined parts of the RPATH which point to directories outside the build
+# tree to the install RPATH. Must precede target creation.
+set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 # Leverage a modern C++ Set defaults here before we create targets
 set(CMAKE_CXX_STANDARD 17)
@@ -436,7 +441,9 @@ add_library(
     src/web/web_request_handler.h
     src/web/web_update.cc)
 target_include_directories(libgerbera PUBLIC "${CMAKE_SOURCE_DIR}/src")
-set_target_properties(libgerbera PROPERTIES PREFIX "") # Avoid duplicate "lib" prefix
+# Avoid duplicate "lib" prefix
+set_target_properties(libgerbera PROPERTIES PREFIX "" UNITY_BUILD ${GERBERA_UNITY_BUILD})
+set_target_properties(libgerbera PROPERTIES UNITY_BUILD_CODE_BEFORE_INCLUDE "#undef GRB_LOG_FAC")
 
 add_executable(
     gerbera
@@ -445,13 +452,15 @@ target_link_libraries(
     gerbera
     PRIVATE libgerbera)
 
+if(GERBERA_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported()
+    set_property(TARGET libgerbera gerbera PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
+endif()
+
 # Warnings are nice
 target_compile_options(gerbera PRIVATE -Wall)
 target_compile_options(libgerbera PRIVATE -Wall)
-
-# Add the automatically determined parts of the RPATH which point to directories outside the build
-# tree to the install RPATH
-set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 # System specific stuff
 if(${CMAKE_SYSTEM_NAME} MATCHES ".*(SunOS|Solaris).*")
@@ -463,9 +472,11 @@ endif()
 # Generate Compile Information
 include("GenCompileInfo")
 generate_compile_info()
-target_compile_definitions(libgerbera PRIVATE COMPILE_INFO="${COMPILE_INFO}")
-target_compile_definitions(libgerbera PRIVATE GIT_BRANCH="${GIT_BRANCH}")
-target_compile_definitions(libgerbera PRIVATE GIT_COMMIT_HASH="${GIT_COMMIT_HASH}")
+# Per-commit values only where used, keeps other command lines cacheable
+set_property(
+    SOURCE src/config/grb_compile_info.cc
+    PROPERTY COMPILE_DEFINITIONS COMPILE_INFO="${COMPILE_INFO}" GIT_BRANCH="${GIT_BRANCH}"
+             GIT_COMMIT_HASH="${GIT_COMMIT_HASH}")
 
 if((${GERBERA_VERSION} STREQUAL "git") AND (NOT "${GIT_TAG}" STREQUAL ""))
     # Master/git build so use git info
@@ -474,9 +485,15 @@ else()
     target_compile_definitions(libgerbera PUBLIC GERBERA_RELEASE)
 endif()
 message(STATUS "Gerbera Version: ${GERBERA_VERSION}")
-target_compile_definitions(libgerbera PUBLIC GERBERA_VERSION="${GERBERA_VERSION}")
-target_compile_definitions(
-    libgerbera PRIVATE PACKAGE_DATADIR="${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}")
+set_property(
+    SOURCE src/server.cc src/config/grb_runtime.cc src/config/config_definition.cc src/web/auth.cc
+    PROPERTY COMPILE_DEFINITIONS GERBERA_VERSION="${GERBERA_VERSION}")
+# Absolute overrides stay absolute
+get_filename_component(GERBERA_FULL_DATADIR "${CMAKE_INSTALL_DATADIR}" ABSOLUTE BASE_DIR
+                       "${CMAKE_INSTALL_PREFIX}")
+get_filename_component(GERBERA_FULL_BINDIR "${CMAKE_INSTALL_BINDIR}" ABSOLUTE BASE_DIR
+                       "${CMAKE_INSTALL_PREFIX}")
+target_compile_definitions(libgerbera PRIVATE PACKAGE_DATADIR="${GERBERA_FULL_DATADIR}")
 
 if(WITH_DEBUG)
     target_compile_definitions(libgerbera PUBLIC TOMBDEBUG)
@@ -495,6 +512,8 @@ target_link_libraries(
     libgerbera
     PUBLIC Threads::Threads)
 
+include(CheckLibraryExists)
+include(CheckCSourceCompiles)
 check_library_exists(atomic __atomic_fetch_add_4 "" HAVE_ATOMIC)
 if(HAVE_ATOMIC)
     target_link_libraries(libgerbera PUBLIC atomic)
@@ -718,9 +737,9 @@ endif()
 
 # Link to the network library if it exists. This is something you need on Haiku
 find_library(
-    SOCKET_LIBRARY network)
-if(SOCKET_LIBRARY)
-    target_link_libraries(libgerbera PUBLIC ${SOCKET_LIBRARY})
+    NETWORK_LIBRARY network)
+if(NETWORK_LIBRARY)
+    target_link_libraries(libgerbera PUBLIC ${NETWORK_LIBRARY})
 endif()
 
 # Link to libnsl (Network services library) if it exists. This is something you need on
@@ -765,8 +784,7 @@ if(WITH_MYSQL)
         if(NOT TARGET openssl::openssl)
             # automatically included by CONAN
             find_package(OpenSSL REQUIRED)
-            target_include_directories(libgerbera PUBLIC ${OpenSSL_INCLUDE_DIRS})
-            target_link_libraries(libgerbera PUBLIC ${OpenSSL_LIBS} ${OpenSSL_LIBRARIES})
+            target_link_libraries(libgerbera PUBLIC OpenSSL::SSL OpenSSL::Crypto)
         endif()
     else()
         find_package(MySQL REQUIRED)
@@ -862,6 +880,7 @@ if(WITH_AVCODEC)
     if(HAVE_AVSTREAM_CODECPAR)
         target_compile_definitions(libgerbera PUBLIC HAVE_AVSTREAM_CODECPAR)
     endif()
+    unset(CMAKE_REQUIRED_LIBRARIES)
 endif()
 
 if(WITH_FFMPEGTHUMBNAILER)
@@ -979,7 +998,7 @@ if(WITH_SYSTEMD AND (${CMAKE_SYSTEM_NAME} MATCHES "Linux"))
             target_compile_definitions(libgerbera PUBLIC HAVE_SYSTEMD)
             target_compile_definitions(libgerbera PUBLIC LIBSYSTEMD_VERSION="${LIBSYSTEMD_VERSION}")
         else()
-            message(FATAL_ERROR "libystemd not found")
+            message(FATAL_ERROR "libsystemd not found")
         endif()
     else()
         message(FATAL_ERROR "Systemd not found")
@@ -987,12 +1006,14 @@ if(WITH_SYSTEMD AND (${CMAKE_SYSTEM_NAME} MATCHES "Linux"))
 endif()
 
 if(BUILD_DOC)
-    include(cmake/generateDoc.cmake REQUIRED)
+    include(cmake/generateDoc.cmake)
     generate_documentation("${PROJECT_SOURCE_DIR}/doc/Doxyfile.in")
 endif()
 
 if(WITH_TESTS)
     message(STATUS "Configuring unit tests")
+    # List tests at ctest time, not during build
+    set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
     enable_testing()
     add_subdirectory(test)
 endif()
@@ -1022,7 +1043,7 @@ if(BUILD_CHANGELOG)
 endif()
 
 if(NOT CMAKE_SYSTEM_NAME MATCHES "Darwin")
-    set(BASH_COMPLETION_DIR "/usr/share/bash-completion/completions")
+    set(BASH_COMPLETION_DIR "${CMAKE_INSTALL_DATAROOTDIR}/bash-completion/completions")
 
     install(
         FILES scripts/gerbera-completion.sh
@@ -1077,12 +1098,11 @@ install(
     COMPONENT Gerbera)
 
 macro(makeLink root src dest comp)
-    install(
-        CODE "MESSAGE(\"adding link in ${CMAKE_INSTALL_PREFIX}/${root} to ${src} from ${dest}\")"
-        COMPONENT "${comp}")
-    install(
-        CODE "EXECUTE_PROCESS(COMMAND cd \"${CMAKE_INSTALL_PREFIX}/${root}\" && ln -snf \"${src}\" \"${dest}\")"
-        COMPONENT "${comp}")
+    # Resolve DESTDIR and --prefix at install time, parent created in the same component
+    install(CODE "set(link \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${root}/${dest}\")
+              get_filename_component(link_dir \"\${link}\" DIRECTORY)
+              file(MAKE_DIRECTORY \"\${link_dir}\")
+              file(CREATE_LINK \"${src}\" \"\${link}\" SYMBOLIC)" COMPONENT "${comp}")
 endmacro()
 
 if(INSTALL_DOC)
@@ -1093,8 +1113,7 @@ if(INSTALL_DOC)
         DIRECTORY ${PROJECT_SOURCE_DIR}/doc/_build/dist/
         DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/dist
         COMPONENT Documentation)
-    install(CODE "FILE(MAKE_DIRECTORY ${CMAKE_INSTALL_DATADIR}/web)" COMPONENT Documentation)
-    makelink(${CMAKE_INSTALL_DATADIR} doc/dist web/doc Documentation)
+    makelink(${CMAKE_INSTALL_DATADIR} ../doc/dist web/doc Documentation)
 
     if(BUILD_DOC)
         install(CODE "MESSAGE(\"${CMAKE_COMMAND} --build ${CMAKE_CURRENT_BINARY_DIR} -t doc\")")
@@ -1105,7 +1124,7 @@ if(INSTALL_DOC)
             DIRECTORY ${PROJECT_SOURCE_DIR}/doc/_build/html/
             DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/dev
             COMPONENT SrcDoc)
-        makelink(${CMAKE_INSTALL_DATADIR} doc/dev web/dev SrcDoc)
+        makelink(${CMAKE_INSTALL_DATADIR} ../doc/dev web/dev SrcDoc)
     endif()
 endif()
 

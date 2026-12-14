@@ -22,7 +22,9 @@
 #ifndef __DATABASE_MOCK_H__
 #define __DATABASE_MOCK_H__
 
+#include "config/config_setup.h"
 #include "database/database.h"
+#include "upnp/clients.h"
 #include "util/tools.h"
 
 #include <fmt/core.h>
