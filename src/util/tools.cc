@@ -35,6 +35,7 @@
 
 #include "config/config.h"
 #include "contrib/md5/md5.h"
+#include "exceptions.h"
 #include "util/logger.h"
 
 #include <algorithm>
@@ -329,8 +330,8 @@ std::string hexStringMd5(std::string_view str)
 std::string generateRandomId()
 {
 #ifdef BSD_NATIVE_UUID
-    char* uuidStr;
-    std::uint32_t status;
+    char* uuidStr = nullptr;
+    std::uint32_t status = uuid_s_ok;
 #else
     char uuidStr[37];
 #endif
@@ -338,7 +339,13 @@ std::string generateRandomId()
 
 #ifdef BSD_NATIVE_UUID
     uuid_create(&uuid, &status);
-    uuid_to_string(&uuid, &uuidStr, &status);
+
+    if (status == uuid_s_ok)
+        uuid_to_string(&uuid, &uuidStr, &status);
+
+    if (status != uuid_s_ok || !uuidStr)
+        throw_std_runtime_error("UUID generation failed: {}", status);
+
 #else
     uuid_generate(uuid);
     uuid_unparse(uuid, uuidStr);
