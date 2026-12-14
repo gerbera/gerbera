@@ -83,14 +83,15 @@ jobs:
       - name: Install conan
         run: |
           pip install -U --no-cache-dir conan
-          conan profile detect --name default
       - name: Cache conan dependencies
         uses: actions/cache@v6
         with:
           path: ~/.conan2
-          key: ${{ runner.os }}-conan2-v2-${{ matrix.compiler.name }}-${{ hashFiles('conanfile.py') }}-${{ hashFiles('conan/*') }}
+          key: ${{ runner.os }}-conan2-v3-${{ matrix.compiler.name }}-${{ matrix.compiler.system }}-${{ hashFiles('conanfile.py') }}-${{ hashFiles('conan/*') }}
           restore-keys: |
-            ${{ runner.os }}-conan2-v2-${{ matrix.compiler.name }}-
+            ${{ runner.os }}-conan2-v3-${{ matrix.compiler.name }}-${{ matrix.compiler.system }}-
+      - name: Detect conan profile
+        run: conan profile detect --name default --force
       - name: build and test
         run: |
           # Remove existing package if it comes from the cache, otherwise
@@ -151,6 +152,43 @@ jobs:
             cmake -S . -B build -G Ninja --preset=develop \
                 -DWITH_MYSQL=0 -DWITH_PGSQL=0 -DBUILD_DOC=0 -DBUILD_CHANGELOG=0
             cmake --build build -j$(nproc) --verbose
+            echo "::group::UUID diagnostics"
+            freebsd-version -ku || true
+            uname -a || true
+            ifconfig -a | grep -E '^[a-z]|ether' || true
+            echo "--- kernel uuidgen"
+            uuidgen -n 5 || true
+            echo "--- uuid symbol providers for testcore"
+            for lib in $(ldd build/test/core/testcore | awk '/=>/{print $3}'); do
+              nm -D --defined-only "$lib" 2>/dev/null | grep -E ' (uuid_create|uuidgen|uuid_to_string)$' | sed "s|^|$lib: |"
+            done
+            cat > /tmp/uuidprobe.c <<'EOF'
+            #include <stdio.h>
+            #include <stdlib.h>
+            #include <uuid.h>
+            int main(void)
+            {
+                uuid_t u;
+                uint32_t s;
+                char* p = NULL;
+                uuid_create(&u, &s);
+                uuid_to_string(&u, &p, &s);
+                puts(p ? p : "error");
+                free(p);
+                return 0;
+            }
+            EOF
+            cc -o /tmp/uuidprobe /tmp/uuidprobe.c || true
+            echo "--- libc uuid_create, 2000 parallel processes"
+            for i in $(seq 2000); do /tmp/uuidprobe & done > /tmp/libc-uuids.txt; wait
+            head -3 /tmp/libc-uuids.txt
+            echo "total: $(wc -l < /tmp/libc-uuids.txt) duplicates: $(sort /tmp/libc-uuids.txt | uniq -d | wc -l)"
+            echo "--- gerbera generateRandomId via --create-config, 200 parallel processes"
+            for i in $(seq 200); do build/gerbera --create-config 2>/dev/null | grep -o 'uuid:[0-9a-f-]*' & done > /tmp/gerbera-uuids.txt; wait
+            head -3 /tmp/gerbera-uuids.txt
+            echo "total: $(wc -l < /tmp/gerbera-uuids.txt) duplicates: $(sort /tmp/gerbera-uuids.txt | uniq -d | wc -l)"
+            sort /tmp/gerbera-uuids.txt | uniq -d | head -5
+            echo "::endgroup::"
             cd build
             ctest --output-on-failure -j$(sysctl -n hw.ncpu)
             $GITHUB_WORKSPACE/build/gerbera --compile-info
