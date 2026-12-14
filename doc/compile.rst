@@ -171,6 +171,11 @@ Additional cmake Options
 +------------------------+-----------------------------------------------------+----------+
 | STATIC\_LIBUPNP        | Link to libupnp statically                          | Disabled |
 +------------------------+-----------------------------------------------------+----------+
+| GERBERA\_UNITY\_BUILD  | Unity build of libgerbera, faster compile           | Disabled |
++------------------------+-----------------------------------------------------+----------+
+| GERBERA\_LTO           | Link time optimization.                             | Disabled |
+|                        | Configure fails if the compiler lacks support       |          |
++------------------------+-----------------------------------------------------+----------+
 | BUILD\_DOC             | Add ``doc`` target to generate source documentation | Disabled |
 |                        | Requires doxygen_ to be installed                   |          |
 +------------------------+-----------------------------------------------------+----------+
