@@ -39,6 +39,7 @@
 #include "util/logger.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cinttypes>
 #include <cmath>
 #include <cstring>
@@ -338,13 +339,14 @@ std::string generateRandomId()
     uuid_t uuid;
 
 #ifdef BSD_NATIVE_UUID
-    uuid_create(&uuid, &status);
+    // libupnp's uuid_create shadows libc's
+    if (uuidgen(&uuid, 1) != 0)
+        throw_std_runtime_error("uuidgen failed: {}", std::strerror(errno));
 
-    if (status == uuid_s_ok)
-        uuid_to_string(&uuid, &uuidStr, &status);
+    uuid_to_string(&uuid, &uuidStr, &status);
 
     if (status != uuid_s_ok || !uuidStr)
-        throw_std_runtime_error("UUID generation failed: {}", status);
+        throw_std_runtime_error("UUID formatting failed: {}", status);
 
 #else
     uuid_generate(uuid);
