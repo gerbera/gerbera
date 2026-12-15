@@ -794,6 +794,21 @@ if(WITH_MYSQL)
     endif()
 endif()
 
+# Reuse the crypto provider supplied by Conan or the system, when available.
+if(NOT TARGET openssl::openssl AND NOT TARGET OpenSSL::Crypto)
+    find_package(OpenSSL 1.1 QUIET COMPONENTS Crypto)
+endif()
+if(TARGET openssl::openssl OR TARGET OpenSSL::Crypto)
+    if(TARGET openssl::openssl)
+        target_link_libraries(libgerbera PRIVATE openssl::openssl)
+    else()
+        target_link_libraries(libgerbera PRIVATE OpenSSL::Crypto)
+    endif()
+    target_sources(libgerbera PRIVATE src/request_handler/resource_digest.cc
+                                      src/request_handler/resource_digest.h)
+    target_compile_definitions(libgerbera PUBLIC HAVE_RESOURCE_DIGEST)
+endif()
+
 if(WITH_PGSQL)
     find_package(libpqxx REQUIRED)
     if(libpqxx_FOUND)

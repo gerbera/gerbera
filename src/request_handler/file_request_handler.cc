@@ -59,6 +59,10 @@
 #include "util/url_utils.h"
 #include "web/session_manager.h"
 
+#ifdef HAVE_RESOURCE_DIGEST
+#include "resource_digest.h"
+#endif
+
 #include <algorithm>
 #include <utility>
 
@@ -246,7 +250,7 @@ std::string FileRequestHandler::getZipInfo(
     return mimeType;
 }
 
-void FileRequestHandler::getFileInfo(
+std::optional<off_t> FileRequestHandler::getFileInfo(
     const std::string& path,
     UpnpFileInfo* info,
     bool isResourceFile,
@@ -271,7 +275,10 @@ void FileRequestHandler::getFileInfo(
         UpnpFileInfo_set_IsDirectory(info, isDir);
         if (!isDir)
             UpnpFileInfo_set_FileLength(info, statbuf.st_size);
+        if (S_ISREG(statbuf.st_mode))
+            return statbuf.st_size;
     }
+    return std::nullopt;
 }
 
 std::string FileRequestHandler::getResourceInfo(
@@ -297,9 +304,14 @@ std::string FileRequestHandler::getResourceInfo(
         path = resPath;
     }
 
-    getFileInfo(path, info, isResourceFile, resource->getHandlerType(), resource->getPurpose());
+    [[maybe_unused]] const auto fileSize = getFileInfo(path, info, isResourceFile, resource->getHandlerType(), resource->getPurpose());
     auto item = std::dynamic_pointer_cast<CdsItem>(obj);
     std::string mimeType = item ? item->getMimeType() : "";
+
+#ifdef HAVE_RESOURCE_DIGEST
+    const auto& key = ResourceDigest::RequestHeader;
+    const bool wantDigest = ResourceDigest::requested(quirks ? quirks->getRequestHeader(key) : Headers(info).getHeader(key));
+#endif
 
     if (resource->getHandlerType() != ContentHandler::DEFAULT) {
         auto metadataHandler = getResourceMetadataHandler(obj, resource);
@@ -320,6 +332,12 @@ std::string FileRequestHandler::getResourceInfo(
         bool isFfmpegSubtitle = resource->getHandlerType() == ContentHandler::FFMPEG && resource->getPurpose() == ResourcePurpose::Subtitle;
 
         auto resSize = resource->getAttribute(ResourceAttribute::SIZE);
+#ifdef HAVE_RESOURCE_DIGEST
+        // Hash the resolved image, including an album's reference to embedded track art.
+        const bool digestArtwork = wantDigest && resource->getPurpose() == ResourcePurpose::Thumbnail;
+        if (digestArtwork)
+            resSize.clear();
+#endif
         if (!resSize.empty() && !isFfmpegSubtitle) {
             UpnpFileInfo_set_FileLength(info, stoumaxString(resSize));
         } else {
@@ -330,6 +348,12 @@ std::string FileRequestHandler::getResourceInfo(
                 ioHandler->open(UPNP_READ);
                 ioHandler->seek(0L, SEEK_END);
                 off_t size = ioHandler->tell();
+#ifdef HAVE_RESOURCE_DIGEST
+                if (digestArtwork) {
+                    ioHandler->seek(0L, SEEK_SET);
+                    ResourceDigest::add(headers, *ioHandler, size);
+                }
+#endif
                 ioHandler->close();
                 log_debug("info {}={}", obj->getID(), size);
                 UpnpFileInfo_set_FileLength(info, size);
@@ -338,6 +362,17 @@ std::string FileRequestHandler::getResourceInfo(
             }
         }
     } else if (item) {
+#ifdef HAVE_RESOURCE_DIGEST
+        // PlaybackFileIOHandler would record this request as a play.
+        if (wantDigest && resource->getPurpose() == ResourcePurpose::Content
+            && item->isSubClass(UPNP_CLASS_AUDIO_ITEM) && resource->getAttribute(ResourceAttribute::OFFSET).empty()
+            && !isResourceFile && fileSize) {
+            FileIOHandler file(path);
+            file.open(UPNP_READ);
+            ResourceDigest::add(headers, file, *fileSize);
+            file.close();
+        }
+#endif
         if (quirks)
             quirks->addCaptionInfo(item, headers);
 

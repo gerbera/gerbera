@@ -38,6 +38,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "upnp/xml_builder.h"
@@ -78,8 +79,8 @@ private:
         std::shared_ptr<CdsObject>& obj,
         std::shared_ptr<CdsResource>& resource) const;
 
-    /// @brief get header information from file
-    void getFileInfo(
+    /// @brief Set file headers and return the size of a regular file, if available.
+    std::optional<off_t> getFileInfo(
         const std::string& path,
         UpnpFileInfo* info,
         bool isResourceFile,

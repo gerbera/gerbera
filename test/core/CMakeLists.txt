@@ -34,6 +34,7 @@ add_executable(
     test_container_art.cc #
     test_ffmpeg_cache_paths.cc #
     test_ffmpeg_subtitles.cc #
+    test_resource_digest.cc #
     test_searchhandler.cc #
     test_server.cc #
     test_upnp_map.cc #
@@ -55,6 +56,8 @@ set_property(SOURCE test_server.cc PROPERTY COMPILE_DEFINITIONS GIT_BRANCH="${GI
 add_dependencies(testcore gerbera)
 
 gtest_discover_tests(testcore DISCOVERY_TIMEOUT 60 TEST_LIST GRB_CORE_TESTS)
+
+configure_file(../util/testdata/Gerberas-Dmitry-Makeev-CC-BY-SA-4.0.jpg fixtures/cover.jpg COPYONLY)
 
 add_test(
     NAME coreFixtures

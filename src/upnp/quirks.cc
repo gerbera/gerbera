@@ -74,6 +74,11 @@ bool Quirks::hasFlag(Quirk flag) const
     return pClientProfile && ClientConfig::hasFlag(pClientProfile->flags, flag);
 }
 
+std::string Quirks::getRequestHeader(const std::string& key) const
+{
+    return requestHeaders ? requestHeaders->getHeader(key) : std::string {};
+}
+
 bool Quirks::hasHeader(const std::string& key, const std::string& value) const
 {
     // the request being served, then the headers the client cache kept from an earlier one
