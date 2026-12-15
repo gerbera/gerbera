@@ -230,6 +230,9 @@ public:
     bool hasFlag(QuirkFlags flag, bool matchesWithOut) const;
     bool hasFlag(Quirk flag) const;
 
+    /// @brief Read only the current request, without falling back to previous requests.
+    std::string getRequestHeader(const std::string& key) const;
+
     /** @brief Check for header entry in the request being served or in the cached client headers
      */
     bool hasHeader(const std::string& key, const std::string& value) const;
