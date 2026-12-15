@@ -55,28 +55,36 @@ bool ResourceDigest::requested(const std::string& preferences)
     return wanted;
 }
 
-void ResourceDigest::add(Headers& headers, IOHandler& input, off_t length)
+using Sha256 = std::array<unsigned char, SHA256_DIGEST_LENGTH>;
+
+static bool hashStream(IOHandler& input, off_t length, Sha256& hash)
 {
     using Digest = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
     Digest ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-    if (!ctx || EVP_DigestInit_ex(ctx.get(), EVP_sha256(), nullptr) != 1) {
-        log_warning("Could not initialise SHA-256 for Repr-Digest");
-        return;
-    }
+    if (!ctx || EVP_DigestInit_ex(ctx.get(), EVP_sha256(), nullptr) != 1)
+        return false;
 
-    std::array<std::byte, 64 * 1024> buffer {};
+    std::array<std::byte, 64 * 1024> buffer;
     while (length > 0) {
-        auto count = input.read(buffer.data(), std::min<off_t>(length, buffer.size()));
-        if (count <= 0 || EVP_DigestUpdate(ctx.get(), buffer.data(), count) != 1) {
-            log_warning("Could not read the complete representation for Repr-Digest");
-            return;
-        }
+        const auto size = std::min<off_t>(length, buffer.size());
+        const auto count = input.read(buffer.data(), size);
+        if (count <= 0 || count > size || EVP_DigestUpdate(ctx.get(), buffer.data(), count) != 1)
+            return false;
         length -= count;
     }
+    return length == 0 && input.read(buffer.data(), 1) == GRB_READ_END && EVP_DigestFinal_ex(ctx.get(), hash.data(), nullptr) == 1;
+}
 
-    std::array<unsigned char, SHA256_DIGEST_LENGTH> hash {};
-    if (length != 0 || input.read(buffer.data(), 1) != GRB_READ_END || EVP_DigestFinal_ex(ctx.get(), hash.data(), nullptr) != 1) {
-        log_warning("Could not finish Repr-Digest for the full representation");
+void ResourceDigest::add(Headers& headers, IOHandler& input, off_t length)
+{
+    // Embedded track pictures are already in memory. Hash those bytes in place.
+    const auto data = input.getReadBuffer();
+    Sha256 hash {};
+    const bool success = data.empty()
+        ? hashStream(input, length, hash)
+        : length == static_cast<off_t>(data.size()) && EVP_Digest(data.data(), data.size(), hash.data(), nullptr, EVP_sha256(), nullptr) == 1;
+    if (!success) {
+        log_warning("Could not hash the complete representation for Repr-Digest");
         return;
     }
     std::array<unsigned char, 4 * ((SHA256_DIGEST_LENGTH + 2) / 3) + 1> encoded {};
