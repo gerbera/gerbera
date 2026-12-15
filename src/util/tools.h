@@ -38,6 +38,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // forward declaration
@@ -63,6 +64,11 @@ void trimStringInPlace(std::string& str);
 
 /// @brief returns str with leading and trailing whitespace removed (copy)
 std::string trimString(std::string str);
+
+#ifdef HAVE_RESOURCE_DIGEST
+/// @brief Check whether the digest preferences explicitly allow SHA-256.
+bool isSha256Requested(const std::string& preferences);
+#endif
 
 /// @brief returns true if str starts with check
 constexpr bool startswith(std::string_view str, std::string_view prefix)
