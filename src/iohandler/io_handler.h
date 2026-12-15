@@ -38,6 +38,7 @@
 #include "upnp/compat.h"
 
 #include <cstddef>
+#include <string_view>
 
 class IOHandler {
 public:
@@ -55,6 +56,9 @@ public:
     /// @param buf This buffer will be filled by our read functions.
     /// @param length Number of bytes to read.
     virtual grb_read_t read(std::byte* buf, std::size_t length);
+
+    /// @brief Borrow the full representation at offset zero until close, if already in memory.
+    virtual std::string_view getReadBuffer() const { return {}; }
 
     /// @brief Writes to previously opened/initialized data sequentially.
     /// @param buf Data to be written.
