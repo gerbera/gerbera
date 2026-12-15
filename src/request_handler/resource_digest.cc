@@ -89,5 +89,7 @@ void ResourceDigest::add(Headers& headers, IOHandler& input, off_t length)
     }
     std::array<unsigned char, 4 * ((SHA256_DIGEST_LENGTH + 2) / 3) + 1> encoded {};
     EVP_EncodeBlock(encoded.data(), hash.data(), hash.size());
-    headers.addHeader("Repr-Digest", fmt::format("sha-256=:{}:", reinterpret_cast<const char*>(encoded.data())));
+    const std::string_view value(reinterpret_cast<const char*>(encoded.data()), encoded.size() - 1);
+    headers.addHeader("Repr-Digest", fmt::format("sha-256=:{}:", value));
+    headers.addHeader("ETag", fmt::format("\"{}\"", value));
 }

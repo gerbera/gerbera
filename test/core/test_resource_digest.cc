@@ -106,9 +106,12 @@ TEST(ResourceDigestTest, NegotiatesEachRequestedRepresentationIndependently)
 #endif
         if (expected.empty()) {
             EXPECT_EQ(response.count("Repr-Digest"), 0u);
+            EXPECT_EQ(response.count("ETag"), 0u);
         } else {
             ASSERT_EQ(response.count("Repr-Digest"), 1u);
-            EXPECT_EQ(response.at("Repr-Digest"), expected);
+            EXPECT_EQ(response.at("Repr-Digest"), "sha-256=:" + expected + ":");
+            ASSERT_EQ(response.count("ETag"), 1u);
+            EXPECT_EQ(response.at("ETag"), "\"" + expected + "\"");
         }
     };
 
@@ -116,7 +119,7 @@ TEST(ResourceDigestTest, NegotiatesEachRequestedRepresentationIndependently)
     const std::string want = "sha-256=10";
 #ifdef HAVE_RESOURCE_DIGEST
     // Independent SHA-256 vectors for the M4A, external JPEG and embedded covr payload.
-    const std::string audioDigest = "sha-256=:tF4IuhAAHE6Dl2EhOfhXBwIF2Q5vH4wnBwVAmcaJQM0=:";
+    const std::string audioDigest = "tF4IuhAAHE6Dl2EhOfhXBwIF2Q5vH4wnBwVAmcaJQM0=";
     expectDigest(audio, want, audioDigest, 2772);
     expectDigest(audio, "sha-512=10, sha-256=1", audioDigest, 2772);
 
@@ -125,7 +128,7 @@ TEST(ResourceDigestTest, NegotiatesEachRequestedRepresentationIndependently)
     cover->addAttribute(ResourceAttribute::PROTOCOLINFO, "http-get:*:image/jpeg:*");
     cover->addAttribute(ResourceAttribute::SIZE, 23388);
     track->addResource(cover);
-    const std::string coverDigest = "sha-256=:9u5x0LrrLUJ78lH9Yx77hvkhQLw/sqF8DalfDevP87U=:";
+    const std::string coverDigest = "9u5x0LrrLUJ78lH9Yx77hvkhQLw/sqF8DalfDevP87U=";
     expectDigest("/media/object_id/7/res_id/1", want, coverDigest, 23388);
 
     auto album = std::make_shared<CdsContainer>("Album", UPNP_CLASS_MUSIC_ALBUM);
@@ -140,7 +143,7 @@ TEST(ResourceDigestTest, NegotiatesEachRequestedRepresentationIndependently)
     auto embedded = std::make_shared<CdsResource>(ContentHandler::ID3, ResourcePurpose::Thumbnail);
     embedded->addAttribute(ResourceAttribute::PROTOCOLINFO, "http-get:*:image/jpeg:*");
     track->addResource(embedded);
-    const std::string embeddedDigest = "sha-256=:whZnKWzya6Jm3hg8u6z3x7j84vlqBfmlI4oeQfKopVo=:";
+    const std::string embeddedDigest = "whZnKWzya6Jm3hg8u6z3x7j84vlqBfmlI4oeQfKopVo=";
     expectDigest("/media/object_id/7/res_id/2", want, embeddedDigest, 222);
     reference->addAttribute(ResourceAttribute::FANART_RES_ID, embedded->getResId());
     expectDigest("/media/object_id/8/res_id/0", want, embeddedDigest, 222);
