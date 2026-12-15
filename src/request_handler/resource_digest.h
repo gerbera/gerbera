@@ -37,7 +37,7 @@ inline const std::string RequestHeader = "Want-Repr-Digest";
 /// @brief Check whether the client explicitly accepts a SHA-256 representation digest.
 bool requested(const std::string& preferences);
 
-/// @brief Hash an open stream from the start, excluding incomplete reads.
+/// @brief Set Repr-Digest and a strong ETag only for a complete representation.
 void add(Headers& headers, IOHandler& input, off_t length);
 }
 
