@@ -62,13 +62,17 @@ public:
     ///
     void open(UpnpOpenFileMode_t mode) override;
     grb_read_t read(std::byte* buf, std::size_t length) override;
+    void seek(off_t offset, int whence) override;
+    off_t tell() override;
+    void close() override;
+
+#ifdef HAVE_RESOURCE_DIGEST
+private:
     std::string_view getReadBuffer() const override
     {
         return pos == 0 ? std::string_view(buffer, static_cast<std::size_t>(length)) : std::string_view {};
     }
-    void seek(off_t offset, int whence) override;
-    off_t tell() override;
-    void close() override;
+#endif
 };
 
 #endif // __MEM_IO_HANDLER_H__

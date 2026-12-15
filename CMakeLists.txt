@@ -804,8 +804,6 @@ if(TARGET openssl::openssl OR TARGET OpenSSL::Crypto)
     else()
         target_link_libraries(libgerbera PRIVATE OpenSSL::Crypto)
     endif()
-    target_sources(libgerbera PRIVATE src/request_handler/resource_digest.cc
-                                      src/request_handler/resource_digest.h)
     target_compile_definitions(libgerbera PUBLIC HAVE_RESOURCE_DIGEST)
 endif()
 

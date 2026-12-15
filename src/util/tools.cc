@@ -96,6 +96,25 @@ std::vector<std::string> splitString(
     return ret;
 }
 
+#ifdef HAVE_RESOURCE_DIGEST
+bool isSha256Requested(const std::string& preferences)
+{
+    if (preferences.empty())
+        return false;
+
+    bool wanted = false;
+    for (auto& preference : splitString(preferences, ',')) {
+        trimStringInPlace(preference);
+        constexpr std::string_view algorithm = "sha-256=";
+        if (!startswith(preference, algorithm))
+            continue;
+        const auto weight = std::string_view(preference).substr(algorithm.size());
+        wanted = weight == "10" || (weight.size() == 1 && weight.front() >= '1' && weight.front() <= '9');
+    }
+    return wanted;
+}
+#endif
+
 std::string camelCaseString(const std::string& str)
 {
     std::string ret;

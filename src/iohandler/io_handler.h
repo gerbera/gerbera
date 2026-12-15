@@ -38,7 +38,12 @@
 #include "upnp/compat.h"
 
 #include <cstddef>
+#ifdef HAVE_RESOURCE_DIGEST
+#include <string>
 #include <string_view>
+
+class Headers;
+#endif
 
 class IOHandler {
 public:
@@ -56,9 +61,6 @@ public:
     /// @param buf This buffer will be filled by our read functions.
     /// @param length Number of bytes to read.
     virtual grb_read_t read(std::byte* buf, std::size_t length);
-
-    /// @brief Borrow the full representation at offset zero until close, if already in memory.
-    virtual std::string_view getReadBuffer() const { return {}; }
 
     /// @brief Writes to previously opened/initialized data sequentially.
     /// @param buf Data to be written.
@@ -81,6 +83,18 @@ public:
 
     /// @brief Close/free previously opened/initialized data.
     virtual void close();
+
+#ifdef HAVE_RESOURCE_DIGEST
+    /// @brief Add Repr-Digest and a strong ETag only for a complete representation.
+    void addDigestHeaders(Headers& headers, off_t length);
+
+private:
+    /// @brief Borrow the full representation at offset zero until close, if already in memory.
+    virtual std::string_view getReadBuffer() const { return {}; }
+
+    /// @brief Return the Base64 SHA-256 digest, or an empty string on a short or failed read.
+    std::string hashStream(off_t length);
+#endif
 };
 
 #endif // __IO_HANDLER_H__

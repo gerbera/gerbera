@@ -86,14 +86,10 @@ jobs:
       - name: Cache conan dependencies
         uses: actions/cache@v6
         with:
-          path: |
-            ~/.conan2
-            !~/.conan2/extensions/hooks/hook_libmount_mirrors.py
+          path: ~/.conan2
           key: ${{ runner.os }}-conan2-v3-${{ matrix.compiler.name }}-${{ matrix.compiler.system }}-${{ hashFiles('conanfile.py') }}-${{ hashFiles('conan/*') }}
           restore-keys: |
             ${{ runner.os }}-conan2-v3-${{ matrix.compiler.name }}-${{ matrix.compiler.system }}-
-      - name: Configure libmount source mirrors
-        run: conan config install .github/conan
       - name: Detect conan profile
         run: conan profile detect --name default --force
       - name: build and test

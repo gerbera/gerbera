@@ -59,10 +59,6 @@
 #include "util/url_utils.h"
 #include "web/session_manager.h"
 
-#ifdef HAVE_RESOURCE_DIGEST
-#include "resource_digest.h"
-#endif
-
 #include <algorithm>
 #include <utility>
 
@@ -309,8 +305,8 @@ std::string FileRequestHandler::getResourceInfo(
     std::string mimeType = item ? item->getMimeType() : "";
 
 #ifdef HAVE_RESOURCE_DIGEST
-    const auto& key = ResourceDigest::RequestHeader;
-    const bool wantDigest = ResourceDigest::requested(quirks ? quirks->getRequestHeader(key) : Headers(info).getHeader(key));
+    static const std::string requestHeader = "Want-Repr-Digest";
+    const bool wantDigest = isSha256Requested(quirks ? quirks->getRequestHeader(requestHeader) : Headers(info).getHeader(requestHeader));
 #endif
 
     if (resource->getHandlerType() != ContentHandler::DEFAULT) {
@@ -351,7 +347,7 @@ std::string FileRequestHandler::getResourceInfo(
 #ifdef HAVE_RESOURCE_DIGEST
                 if (digestArtwork) {
                     ioHandler->seek(0L, SEEK_SET);
-                    ResourceDigest::add(headers, *ioHandler, size);
+                    ioHandler->addDigestHeaders(headers, size);
                 }
 #endif
                 ioHandler->close();
@@ -369,7 +365,7 @@ std::string FileRequestHandler::getResourceInfo(
             && !isResourceFile && fileSize) {
             FileIOHandler file(path);
             file.open(UPNP_READ);
-            ResourceDigest::add(headers, file, *fileSize);
+            file.addDigestHeaders(headers, *fileSize);
             file.close();
         }
 #endif
