@@ -302,6 +302,13 @@ Microsoft
 -  Windows Explorer (Browse in directory and play with selectable player)
 -  Windows MediaPlayer 12 (downloads all item info and builds up cache)
 
+Minstrel
+~~~~~~~~
+
+`Minstrel <https://minstrelplayer.org/app>`_ for iOS and Android finds Gerbera automatically on your home network.
+Browse albums by cover, build a queue and listen on your iPhone, iPad or Android device.
+To play your music on your hi-fi, use Minstrel as a UPnP control point for a network player such as the WiiM Ultra.
+
 NeoDigits
 ~~~~~~~~~
 
