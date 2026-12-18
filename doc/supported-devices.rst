@@ -307,7 +307,16 @@ Minstrel
 
 `Minstrel <https://minstrelplayer.org/app>`_ for iOS and Android finds Gerbera automatically on your home network.
 Browse albums by cover, build a queue and listen on your iPhone, iPad or Android device.
-To play your music on your hi-fi, use Minstrel as a UPnP control point for a network player such as the WiiM Ultra.
+You can also use Minstrel as a UPnP control point for a network player such as the WiiM Ultra.
+
+When Gerbera supplies SHA-256 fingerprints (``Repr-Digest``), Minstrel recognises identical artwork even at different URLs.
+If 15 FLAC tracks contain the same cover, Minstrel can download it once and reuse the cached image for all 15.
+
+To listen on the road, pair your phone with `Minstrel Launchpad <https://minstrelplayer.org/launchpad>`_ on your home computer or NAS.
+The optional `Satellite relay <https://minstrelplayer.org/launchpad#satellite>`_ lets you connect without port forwarding.
+Your music stays encrypted between your phone and Launchpad.
+Enable preloading over mobile data to cache up to three upcoming tracks on your phone.
+This helps keep the music playing through tunnels and other gaps in reception with CarPlay or Android Auto.
 
 NeoDigits
 ~~~~~~~~~
