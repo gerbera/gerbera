@@ -42,7 +42,7 @@ class SoundtrackCache {
 public:
     /// @brief Release retained files after the HTTP service has stopped.
     void clear();
-    /// @brief Generate a soundtrack once per source revision and encoding.
+    /// @brief Prepare one FLAC file or WAV header per source revision and encoding.
     std::unique_ptr<SoundtrackReader> prepare(
         const std::shared_ptr<CdsObject>& obj,
         const std::shared_ptr<TranscodingProfile>& profile,

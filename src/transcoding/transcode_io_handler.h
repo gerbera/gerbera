@@ -28,7 +28,6 @@
 #include "iohandler/io_handler.h"
 #include "util/grb_fs.h"
 
-#include <chrono>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -45,6 +44,13 @@ class FilteringContext;
 class CdsObject;
 class StreamContext;
 class TranscodingProfile;
+
+/// @brief The muxer supplies the channel layout and any ancillary RIFF chunks.
+struct WavHeader {
+    std::vector<std::byte> bytes;
+    off_t dataSize {};
+    int blockAlign {};
+};
 
 /// @brief Convert input to output file, applying some hard-coded filter-graph
 ///        on both audio and video streams.
@@ -80,9 +86,6 @@ protected:
 
     /// @brief open file with offset
     off_t offset;
-    /// @brief Normal play time range. An explicit zero requests a new FLAC stream.
-    std::optional<std::chrono::milliseconds> audioStart;
-    std::optional<std::chrono::milliseconds> audioEnd;
 
     /// @brief remember end of input if still data to read
     bool isEOF { false };
@@ -91,16 +94,14 @@ protected:
     std::mutex mutex;
 
     /// @brief Open the streams, filters and packet for either output mode.
-    int init(const std::string& filename);
+    int init(const std::string& filename, off_t startSample = 0);
     /// @brief open input file and streams
     int open_input_file();
-    /// @brief Position the demuxer and report where to start feeding the filters.
-    int seekAudio(std::chrono::milliseconds& filterStart);
     /// @brief create output file and streams
     /// @param filename full path to file, if empty output is sent to buffer only
     int open_output_file(const std::string& filename);
     /// @brief create filter per stream
-    int init_filters(std::chrono::milliseconds filterStart = {});
+    int init_filters(off_t startSample);
     /// @brief send remaining data to output before closing handler
     int flush_encoder(std::size_t stream_index);
     /// @brief convert input packet to output stream
@@ -112,21 +113,19 @@ protected:
 
 public:
     /// @brief Sets the filename to work with.
-    /// @param offset Input byte offset, mutually exclusive with audioStart.
-    /// @param audioStart Start a fresh FLAC stream at this play time.
-    /// @param audioEnd Exclusive end of a bounded play time range.
     explicit TranscodeInternalIOHandler(
         const fs::path& filename,
         fs::path tempPath,
         std::shared_ptr<TranscodingProfile> profile,
         std::shared_ptr<CdsObject> obj,
-        off_t offset = 0,
-        std::optional<std::chrono::milliseconds> audioStart = {},
-        std::optional<std::chrono::milliseconds> audioEnd = {});
+        off_t offset = 0);
     ~TranscodeInternalIOHandler() override;
 
     /// @brief Opens file for reading (writing is not supported)
     void open(UpnpOpenFileMode_t mode) override;
+
+    /// @brief Return a finite WAV header and leave the reader at the requested PCM frame.
+    WavHeader openWav(off_t startSample = 0);
 
     /// @brief Reads a previously opened file sequentially.
     /// @param buf Data from the file will be copied into this buffer.
