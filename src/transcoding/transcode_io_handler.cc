@@ -91,7 +91,9 @@ TranscodeInternalIOHandler::~TranscodeInternalIOHandler()
     log_debug("cleanup");
     av_packet_free(&packet);
     avformat_close_input(&inFormatContext);
-    if (outFormatContext && outFormatContext->pb) {
+    if (fileOutput && outFormatContext && outFormatContext->pb)
+        avio_closep(&outFormatContext->pb);
+    else if (outFormatContext && outFormatContext->pb) {
         uint8_t* buffer = nullptr;
         int size = avio_close_dyn_buf(outFormatContext->pb, &buffer);
         if (size < 0)
@@ -109,24 +111,32 @@ void TranscodeInternalIOHandler::open(UpnpOpenFileMode_t mode)
         throw_std_runtime_error("UpnpOpenFileMode {} not supported", mode);
 
     std::lock_guard<std::mutex> lock(mutex);
-    if (open_input_file() < 0)
-        throw_std_runtime_error("open input {} failed", file.getPath().string());
+    auto path = tmpDir / fmt::format("grb-tr-{}.{}", generateRandomId(), profile->encoder.getFormat());
+    if (int ret = init(path); ret < 0)
+        throw_std_runtime_error("Opening {} failed: {}", file.getPath().string(), av_err2str(ret));
+}
 
-    outFilePath = tmpDir / fmt::format("grb-tr-{}.{}", generateRandomId(), profile->encoder.getFormat());
-    if (open_output_file(outFilePath) < 0)
-        throw_std_runtime_error("open output for {} failed", file.getPath().string());
+int TranscodeInternalIOHandler::init(const std::string& filename)
+{
+    int ret = open_input_file();
+    if (ret < 0)
+        return ret;
+    ret = open_output_file(filename);
+    if (ret < 0)
+        return ret;
 
     // https://www.ffmpeg.org/doxygen/8.0/group__lavf__decoding.html#ga3b40fc8d2fda6992ae6ea2567d71ba30
     // int avformat_seek_file(AVFormatContext* s, int stream_index, int64_t min_ts, int64_t ts, int64_t max_ts, int flags)
-    if (offset > 0 && avformat_seek_file(inFormatContext, -1, offset, offset, offset, AVSEEK_FLAG_BYTE) != 0)
-        throw_std_runtime_error("seek to {} failed", offset);
-
-    if (init_filters())
-        throw_std_runtime_error("init filters for {} failed", file.getPath().string());
-
+    if (offset > 0) {
+        ret = avformat_seek_file(inFormatContext, -1, offset, offset, offset, AVSEEK_FLAG_BYTE);
+        if (ret < 0)
+            return ret;
+    }
+    ret = init_filters();
+    if (ret < 0)
+        return ret;
     packet = av_packet_alloc();
-    if (!packet)
-        throw_std_runtime_error("alloc packet for {} failed", file.getPath().string());
+    return packet ? 0 : AVERROR(ENOMEM);
 }
 
 grb_read_t TranscodeInternalIOHandler::read(std::byte* buf, std::size_t length)
@@ -285,7 +295,9 @@ int TranscodeInternalIOHandler::open_output_file(const std::string& filename)
     if (!filename.empty()) {
         av_dump_format(outFormatContext, 0, filename.c_str(), 1);
 
-        if (!(outFormatContext->oformat->flags & AVFMT_NOFILE)) {
+        if (fileOutput)
+            ret = avio_open(&outFormatContext->pb, filename.c_str(), AVIO_FLAG_WRITE);
+        else if (!(outFormatContext->oformat->flags & AVFMT_NOFILE)) {
             ret = avio_open_dyn_buf(&outFormatContext->pb);
             if (ret >= 0)
                 outFormatContext->pb->seekable = 0;
@@ -423,34 +435,19 @@ int TranscodeInternalIOHandler::filterPacket()
 
 int TranscodeInternalIOHandler::run(const std::string& outputFileName)
 {
-    int ret = open_input_file();
+    fileOutput = true;
+    int ret = init(outputFileName);
     if (ret < 0)
         return ret;
-    ret = open_output_file(outputFileName);
-    if (ret < 0)
-        return ret;
-    ret = init_filters();
-    if (ret < 0)
-        return ret;
-    packet = av_packet_alloc();
-    if (!packet)
-        return -1;
-
-    /* read all packets */
-    while (1) {
+    do {
         ret = filterPacket();
-        if (ret == AVERROR_EOF || ret == AVERROR(EAGAIN))
-            break;
-        else if (ret < 0)
-            return ret;
-    }
+    } while (ret >= 0);
+    if (ret != AVERROR_EOF)
+        return ret;
 
     ret = closeOutput();
-
-    if (ret < 0) {
-        log_debug("Error occurred: {}", av_err2str(ret));
-    }
-    return ret ? 1 : 0;
+    int status = avio_closep(&outFormatContext->pb);
+    return ret < 0 ? ret : status;
 }
 
 int TranscodeInternalIOHandler::closeOutput()
@@ -497,8 +494,7 @@ int TranscodeInternalIOHandler::closeOutput()
         }
     }
 
-    av_write_trailer(outFormatContext);
-    return ret;
+    return av_write_trailer(outFormatContext);
 }
 
 std::vector<std::byte> TranscodeInternalIOHandler::readBuffer()

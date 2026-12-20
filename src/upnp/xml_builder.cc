@@ -811,6 +811,8 @@ std::string UpnpXMLBuilder::renderResourceURL(
     if (ext.empty()) {
         auto mimeType = getMimeType(res, mimeMappings);
         auto contentType = getValueOrDefault(ctMappings, mimeType);
+        if (contentType.empty() && purpose == ResourcePurpose::Transcode && mimeType == "audio/wav")
+            contentType = "wav";
         // SRT content gets a .srt URL, not .sub
         if (contentType.empty() && purpose == ResourcePurpose::Subtitle)
             contentType = getValueOrDefault(ctMappings, MIME_TYPE_SRT_SUBTITLE, mimeType == MIME_TYPE_SRT_SUBTITLE ? "srt" : "sub");
@@ -1146,8 +1148,9 @@ std::pair<bool, int> UpnpXMLBuilder::insertTempTranscodingResource(
             }
 
 #ifdef HAVE_FFMPEG
-            // Audio extracted from a video has no byte mapping to the source.
-            const bool seekableInternal = tp->getType() == TranscodingType::Internal && !tp->encoder.isAudioOnly();
+            // Prepared soundtracks uses its own byte positions, independent of the movie.
+            const bool seekableInternal = (tp->getType() == TranscodingType::Internal && !tp->encoder.isAudioOnly())
+                || tp->isSeekableSoundtrack(itemMime);
             auto tRes = std::make_shared<CdsResource>(seekableInternal ? ContentHandler::INT_TRANSCODE : ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
 #else
             auto tRes = std::make_shared<CdsResource>(ContentHandler::TRANSCODE, ResourcePurpose::Transcode);

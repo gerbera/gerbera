@@ -69,8 +69,8 @@ protected:
     GrbFile file;
     /// @brief Folder for temporary file
     fs::path tmpDir;
-    /// @brief full temporary file
-    fs::path outFilePath;
+    /// @brief Only run() produces a regular, seekable file.
+    bool fileOutput {};
     /// @brief Profile for transcoding
     std::shared_ptr<TranscodingProfile> profile;
     /// @brief Object in handler
@@ -85,6 +85,8 @@ protected:
     /// @brief lock against multiple access from client
     std::mutex mutex;
 
+    /// @brief Open the streams, filters and packet for either output mode.
+    int init(const std::string& filename);
     /// @brief open input file and streams
     int open_input_file();
     /// @brief create output file and streams
