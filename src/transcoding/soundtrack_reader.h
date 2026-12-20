@@ -43,8 +43,8 @@ struct SoundtrackFile {
     off_t size {};
     std::string tag;
 #ifdef HAVE_RESOURCE_DIGEST
-    Headers digest;
-    std::once_flag hashed;
+    std::mutex digestMutex;
+    std::optional<std::string> digest;
 #endif
 };
 
