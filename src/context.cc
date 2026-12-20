@@ -25,6 +25,10 @@
 #define GRB_LOG_FAC GrbLogFacility::content
 #include "context.h" // API
 
+#ifdef HAVE_FFMPEG
+#include "transcoding/soundtrack_cache.h"
+#endif
+
 #ifdef HAVE_JS
 #include "content/writable_playlist_catalog.h"
 #endif
@@ -46,6 +50,9 @@ Context::Context(
     , converterManager(std::move(converterManager))
 #ifdef HAVE_JS
     , writablePlaylists(std::make_shared<WritablePlaylistCatalog>(this->config, this->database))
+#endif
+#ifdef HAVE_FFMPEG
+    , soundtracks(std::make_shared<SoundtrackCache>())
 #endif
 {
 }

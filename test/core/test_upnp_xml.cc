@@ -41,6 +41,7 @@
 #include "../mock/database_mock.h"
 
 #include <gtest/gtest.h>
+#include <tuple>
 
 using ::testing::_;
 using ::testing::Return;
@@ -449,15 +450,22 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
     item->getResource(ResourcePurpose::Content)->addAttribute(ResourceAttribute::PROTOCOLINFO, renderProtocolInfo("video/mp4"));
     auto profiles = std::make_shared<TranscodingProfileList>();
     auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Internal, "soundtrack");
-    profile->setTargetMimeType("audio/flac");
     profile->encoder.setVCodec("none");
     auto filter = std::make_shared<TranscodingFilter>(MIME_TYPE_SOUNDTRACK, profile->getName());
     filter->setTranscodingProfile(profile);
     profiles->add(filter);
     EXPECT_CALL(*config, getOption(ConfigVal::IMPORT_LIBOPTS_ENTRY_SEP)).WillRepeatedly(Return(" / "));
     EXPECT_CALL(*config, getTranscodingProfileListOption(_)).WillRepeatedly(Return(profiles));
-    for (bool enabled : { true, false }) {
+    for (const auto& [format, codec, mime, enabled] : {
+             std::make_tuple("adts", "aac", "audio/aac", true),
+             std::make_tuple("flac", "flac", "audio/flac", true),
+             std::make_tuple("wav", "pcm_s24le", "audio/wav", true),
+             std::make_tuple("flac", "flac", "audio/flac", false),
+         }) {
         profile->setEnabled(enabled);
+        profile->setTargetMimeType(mime);
+        profile->encoder.setFormat(format);
+        profile->encoder.setACodec(codec);
         pugi::xml_document document;
         auto root = document.append_child("DIDL-Lite");
         subject->renderObject(item, { "*" }, std::string::npos, root);
@@ -471,8 +479,12 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
             std::string protocol = res.attribute("protocolInfo").value();
             if (protocol.find("image/jpeg") != std::string::npos)
                 continue;
-            EXPECT_NE(protocol.find("audio/flac"), std::string::npos);
+            EXPECT_NE(protocol.find(mime), std::string::npos);
+#ifdef HAVE_FFMPEG
+            EXPECT_NE(protocol.find(profile->encoder.getFormat() == "adts" ? "DLNA.ORG_OP=00" : "DLNA.ORG_OP=01"), std::string::npos);
+#else
             EXPECT_NE(protocol.find("DLNA.ORG_OP=00"), std::string::npos);
+#endif
             EXPECT_STREQ(res.attribute("duration").value(), "123456");
             EXPECT_FALSE(res.attribute("size"));
             ++tracks;

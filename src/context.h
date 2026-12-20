@@ -29,6 +29,9 @@
 #include <memory>
 
 // forward declarations
+#ifdef HAVE_FFMPEG
+class SoundtrackCache;
+#endif
 #ifdef HAVE_JS
 class WritablePlaylistCatalog;
 #endif
@@ -93,6 +96,9 @@ public:
 #ifdef HAVE_JS
     std::shared_ptr<WritablePlaylistCatalog> getWritablePlaylists() const { return writablePlaylists; }
 #endif
+#ifdef HAVE_FFMPEG
+    std::shared_ptr<SoundtrackCache> getSoundtracks() const { return soundtracks; }
+#endif
 
 private:
     std::shared_ptr<ConfigDefinition> definition;
@@ -104,6 +110,9 @@ private:
     std::shared_ptr<ConverterManager> converterManager;
 #ifdef HAVE_JS
     std::shared_ptr<WritablePlaylistCatalog> writablePlaylists;
+#endif
+#ifdef HAVE_FFMPEG
+    std::shared_ptr<SoundtrackCache> soundtracks;
 #endif
 };
 

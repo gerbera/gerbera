@@ -40,6 +40,7 @@
 #include "config/result/transcoding.h"
 #include "config/setup/config_setup_path.h"
 #include "content/content.h"
+#include "context.h"
 #include "database/database.h"
 #include "database/db_param.h"
 #include "exceptions.h"
@@ -48,6 +49,10 @@
 #include "iohandler/seekable_transcode_io_handler.h"
 #include "metadata/metadata_handler.h"
 #include "metadata/metadata_service.h"
+#ifdef HAVE_FFMPEG
+#include "transcoding/soundtrack_cache.h"
+#include "transcoding/soundtrack_reader.h"
+#endif
 #include "transcoding/transcode_dispatcher.h"
 #include "upnp/compat.h"
 #include "upnp/headers.h"
@@ -206,6 +211,13 @@ std::string FileRequestHandler::getTranscodingInfo(
     auto mainResource = obj->getResource(ResourcePurpose::Content);
     auto seekSize = mainResource ? transcodingProfile->getSeekSize(mainResource->getAttribute(ResourceAttribute::DURATION)) : -1;
 
+#ifdef HAVE_FFMPEG
+    if (auto audio = openSoundtrack(obj, transcodingProfile)) {
+        seekSize = audio->getSize();
+        audio->addHeaders(headers, wantsDigest(*info));
+    }
+#endif
+
     // Generate DLNA Headers, with the values the DIDL has for the transcoded resource
     auto resource = std::make_shared<CdsResource>(ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
     if (!transcodingProfile->getDlnaProfile().empty())
@@ -277,6 +289,28 @@ std::optional<off_t> FileRequestHandler::getFileInfo(
     return std::nullopt;
 }
 
+#ifdef HAVE_FFMPEG
+std::unique_ptr<SoundtrackReader> FileRequestHandler::openSoundtrack(
+    const std::shared_ptr<CdsObject>& obj,
+    const std::shared_ptr<TranscodingProfile>& profile) const
+{
+    auto item = std::dynamic_pointer_cast<CdsItem>(obj);
+    if (!item || !profile->isSeekableSoundtrack(item->getMimeType()))
+        return {};
+    return context->getSoundtracks()->prepare(obj, profile, config->getOption(ConfigVal::SERVER_TMPDIR));
+}
+#endif
+
+bool FileRequestHandler::wantsDigest(const UpnpFileInfo& info) const
+{
+#ifdef HAVE_RESOURCE_DIGEST
+    static const std::string requestHeader = "Want-Repr-Digest";
+    return isSha256Requested(quirks ? quirks->getRequestHeader(requestHeader) : Headers(&info).getHeader(requestHeader));
+#else
+    return false;
+#endif
+}
+
 std::string FileRequestHandler::getResourceInfo(
     std::shared_ptr<CdsObject>& obj,
     UpnpFileInfo* info,
@@ -305,8 +339,7 @@ std::string FileRequestHandler::getResourceInfo(
     std::string mimeType = item ? item->getMimeType() : "";
 
 #ifdef HAVE_RESOURCE_DIGEST
-    static const std::string requestHeader = "Want-Repr-Digest";
-    const bool wantDigest = isSha256Requested(quirks ? quirks->getRequestHeader(requestHeader) : Headers(info).getHeader(requestHeader));
+    const bool wantDigest = wantsDigest(*info);
 #endif
 
     if (resource->getHandlerType() != ContentHandler::DEFAULT) {
@@ -495,6 +528,11 @@ std::unique_ptr<IOHandler> FileRequestHandler::openTranscoding(
     auto transcodingProfile = config->getTranscodingProfileListOption(ConfigVal::TRANSCODING_PROFILE_LIST)->getByName(trProfile);
     if (!transcodingProfile)
         throw_std_runtime_error("Requested transcoding of file {} but no profile matching the name {} found", path.c_str(), trProfile);
+
+#ifdef HAVE_FFMPEG
+    if (auto audio = openSoundtrack(obj, transcodingProfile))
+        return audio;
+#endif
 
     std::string range = getValueOrDefault(params, "range");
 

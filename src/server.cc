@@ -72,6 +72,10 @@
 #include "request_handler/url_request_handler.h"
 #endif
 
+#ifdef HAVE_FFMPEG
+#include "transcoding/soundtrack_cache.h"
+#endif
+
 #ifdef HAVE_INOTIFY
 #include "content/inotify/autoscan_inotify.h"
 #include "content/inotify/scripting_inotify.h"
@@ -486,6 +490,10 @@ void Server::shutdown()
         log_error("UpnpFinish failed ({})", ret);
     }
 
+#ifdef HAVE_FFMPEG
+    if (context)
+        context->getSoundtracks()->clear();
+#endif
     if (content) {
         content->shutdown();
         content.reset();

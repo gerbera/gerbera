@@ -45,6 +45,10 @@
 
 class CdsObject;
 class CdsResource;
+#ifdef HAVE_FFMPEG
+class SoundtrackReader;
+class TranscodingProfile;
+#endif
 class Headers;
 class MetadataHandler;
 class MetadataService;
@@ -97,6 +101,13 @@ private:
     std::string getZipInfo(
         const std::shared_ptr<CdsObject>& obj,
         UpnpFileInfo* info);
+#ifdef HAVE_FFMPEG
+    /// @brief Use the same representation for response headers and playback.
+    std::unique_ptr<SoundtrackReader> openSoundtrack(
+        const std::shared_ptr<CdsObject>& obj,
+        const std::shared_ptr<TranscodingProfile>& profile) const;
+#endif
+    bool wantsDigest(const UpnpFileInfo& info) const;
     /// @brief get header information for resource
     std::string getResourceInfo(
         std::shared_ptr<CdsObject>& obj,

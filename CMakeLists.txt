@@ -354,6 +354,10 @@ add_library(
     src/transcoding/transcode_dispatcher.h
     src/transcoding/transcode_ext_handler.cc
     src/transcoding/transcode_ext_handler.h
+    src/transcoding/soundtrack_cache.cc
+    src/transcoding/soundtrack_cache.h
+    src/transcoding/soundtrack_reader.cc
+    src/transcoding/soundtrack_reader.h
     src/transcoding/transcode_int_handler.cc
     src/transcoding/transcode_int_handler.h
     src/transcoding/transcode_int_util.cc

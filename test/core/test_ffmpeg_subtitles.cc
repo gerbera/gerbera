@@ -35,6 +35,8 @@
 #include "metadata/metadata_enums.h"
 #include "metadata/metadata_service.h"
 #include "request_handler/file_request_handler.h"
+#include "transcoding/soundtrack_cache.h"
+#include "transcoding/soundtrack_reader.h"
 #include "transcoding/transcode_io_handler.h"
 #include "upnp/clients.h"
 #include "upnp/compat.h"
@@ -119,6 +121,52 @@ TEST(FfmpegSoundtrackTest, ExtractsAudioAfterTheVideoStreamAndRejectsSilentVideo
     EXPECT_EQ(flac.substr(0, 4), "fLaC");
     TranscodeInternalIOHandler silent(fs::absolute("fixtures/embedded-subtitles.mkv"), fs::temp_directory_path(), profile, nullptr);
     EXPECT_THROW(silent.open(UPNP_READ), std::runtime_error);
+}
+
+TEST(FfmpegSoundtrackTest, SeeksInThePreparedAudioAndKeepsReadersIndependent)
+{
+    auto item = std::make_shared<CdsItem>(CdsEntryType::File);
+    item->setLocation(fs::absolute("fixtures/bpm-accuracy.mp4"), CdsEntryType::File);
+    item->setMimeType(MIME_TYPE_SOUNDTRACK);
+    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Internal, "soundtrack");
+    profile->encoder.setVCodec("none");
+    SoundtrackCache cache;
+    auto prepare = [&] { return cache.prepare(item, profile, fs::temp_directory_path()); };
+    std::string lastTag;
+    for (bool wav : { true, false }) {
+        profile->encoder.setFormat(wav ? "wav" : "flac");
+        profile->encoder.setACodec(wav ? "pcm_s24le" : "flac");
+        ASSERT_TRUE(profile->isSeekableSoundtrack(item->getMimeType()));
+        EXPECT_FALSE(profile->isSeekableSoundtrack("video/mp4"));
+        auto reader = prepare();
+        Headers headers;
+        reader->addHeaders(headers, true);
+        auto tag = headers.getHeader("ETag");
+        ASSERT_FALSE(tag.empty());
+        EXPECT_NE(tag, lastTag);
+        lastTag = tag;
+#ifdef HAVE_RESOURCE_DIGEST
+        EXPECT_TRUE(headers.hasHeader("Repr-Digest"));
+#endif
+        auto other = prepare();
+        Headers repeated;
+        other->addHeaders(repeated, false);
+        EXPECT_EQ(repeated.getHeader("ETag"), tag);
+        auto bytes = readAll(std::move(other));
+        EXPECT_EQ(bytes.substr(0, 4), wav ? "RIFF" : "fLaC");
+        ASSERT_EQ(reader->getSize(), static_cast<off_t>(bytes.size()));
+        ASSERT_GT(bytes.size(), 256U);
+        if (!wav)
+            cache.clear(); // A reader may still need the old file after eviction.
+        reader->open(UPNP_READ);
+        std::array<std::byte, 128> buffer {};
+        for (off_t pos : { reader->getSize() - 128, off_t(11), reader->getSize() / 2, off_t(0) }) {
+            reader->seek(pos, SEEK_SET);
+            ASSERT_EQ(reader->read(buffer.data(), buffer.size()), 128);
+            EXPECT_EQ(std::string(reinterpret_cast<const char*>(buffer.data()), buffer.size()), bytes.substr(pos, buffer.size()));
+        }
+        reader->close();
+    }
 }
 
 TEST(FfmpegSubtitleTest, ImportsAndServesEmbeddedSubtitles)

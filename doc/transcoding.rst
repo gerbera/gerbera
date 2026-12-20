@@ -26,7 +26,7 @@ Video soundtracks as music
 With JavaScript and FFmpeg enabled, Gerbera can add **Audio → Soundtracks**
 alongside your usual video folders. Each entry points to its original video.
 The music player receives the title, available metadata and artwork, and an
-audio stream. Gerbera does not store a separate audio file.
+audio stream. The original video remains the only file in the library.
 
 Select ``importVideoWithSoundtrack`` as the ``video-file`` function in the
 JavaScript virtual layout. Add this mapping and profile to your transcoding
@@ -54,8 +54,22 @@ For a stereo-only client that cannot downmix, add
 ``<audio-channels>2</audio-channels>`` before the encoder in its profile.
 FLAC preserves up to 24-bit PCM.
 Decoding Dolby audio to FLAC does not restore lost detail or retain object
-metadata. This is a sequential stream. Clients cannot seek to arbitrary
-byte offsets in the original movie using positions from the audio stream.
+metadata.
+
+For a player that prefers uncompressed PCM, use a WAV profile with
+``<mimetype>audio/wav</mimetype>`` and
+``<encoder format="wav" acodec="pcm_s24le" vcodec="none"/>``.
+Use ``pcm_s16le`` for 16-bit receivers. To offer both formats, give the two
+profiles different names and map the soundtrack MIME type to each one.
+
+With these WAV and FLAC profiles, Gerbera prepares the audio on the first
+HTTP request, including HEAD. Browsing alone never starts a conversion.
+The initial request can take longer for a concert. Subsequent requests
+can seek by byte in the same output, independent of the movie's offsets.
+Each reader has its own position. Allow room in the server's temporary
+directory for four recently requested tracks plus any still being read.
+Changing the source size, modification time or audio settings causes
+Gerbera to prepare a new copy. Other audio formats stream sequentially.
 
 Theory of Operation
 ~~~~~~~~~~~~~~~~~~~

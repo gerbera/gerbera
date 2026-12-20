@@ -229,6 +229,16 @@ public:
     /// duration (H:MM:SS.F), -1 if the profile is not seekable or the duration unknown
     off_t getSeekSize(const std::string& duration) const;
 
+    /// @brief Serve completed audio files for profiles with stable byte offsets.
+    bool isSeekableSoundtrack(const std::string& sourceMime) const
+    {
+        if (sourceMime != MIME_TYPE_SOUNDTRACK || trType != TranscodingType::Internal || !encoder.isAudioOnly())
+            return false;
+        const auto& codec = encoder.getACodec();
+        return (encoder.getFormat() == "wav" && (codec == "pcm_s16le" || codec == "pcm_s24le"))
+            || (encoder.getFormat() == "flac" && codec == "flac");
+    }
+
     /// @brief identifies if the profile should be set as the first resource
     void setFirstResource(bool fr) { firstResource = fr; }
     bool getFirstResource() const { return firstResource; }
