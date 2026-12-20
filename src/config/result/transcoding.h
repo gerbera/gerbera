@@ -239,6 +239,12 @@ public:
             || (encoder.getFormat() == "flac" && codec == "flac");
     }
 
+    /// @brief Only virtual FLAC has both a byte representation and an independent time stream.
+    bool supportsTimeSeek(const std::string& sourceMime) const
+    {
+        return isSeekableSoundtrack(sourceMime) && encoder.getFormat() == "flac" && tm == "audio/flac";
+    }
+
     /// @brief identifies if the profile should be set as the first resource
     void setFirstResource(bool fr) { firstResource = fr; }
     bool getFirstResource() const { return firstResource; }

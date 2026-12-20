@@ -96,6 +96,7 @@
 
 #include <regex>
 #include <thread>
+#include <utility>
 
 constexpr auto DEVICE_DESCRIPTION_PATH = std::string_view(UPNP_DESC_SCPD_URL UPNP_DESC_DEVICE_DESCRIPTION);
 
@@ -743,6 +744,14 @@ int Server::HostValidateCallback(const char* host, void* cookie)
     return UPNP_E_BAD_HTTPMSG;
 }
 
+#ifdef HAVE_FFMPEG
+// The synchronous virtual-directory callbacks pass only the client as their
+// cookie. Its cached headers can already belong to a second request from the
+// same player. Keep only the current worker's time request until Open. HEAD
+// never calls Open, so discard that request at the next GetInfo as well.
+static thread_local std::shared_ptr<Quirks> pendingTimeSeek;
+#endif
+
 int Server::GetInfoCallback(
     const char* filename,
     UpnpFileInfo* info,
@@ -751,6 +760,9 @@ int Server::GetInfoCallback(
 {
     try {
         log_debug("getInfo({})", filename);
+#ifdef HAVE_FFMPEG
+        pendingTimeSeek.reset();
+#endif
         auto server = static_cast<const Server*>(cookie);
         auto quirks = server->getQuirks(info, startswith(filename, fmt::format("/{}", CONTENT_UI_HANDLER)));
         auto client = quirks->getClient();
@@ -762,6 +774,10 @@ int Server::GetInfoCallback(
         auto reqHandler = server->createRequestHandler(filename, quirks);
         std::string link = URLUtils::urlUnescape(filename);
         reqHandler->getInfo(startswith(link, fmt::format("/{}", CONTENT_UI_HANDLER)) ? filename : link.c_str(), info);
+#ifdef HAVE_FFMPEG
+        if (!quirks->getRequestHeader(UPNP_DLNA_TIME_SEEK_HEADER).empty())
+            pendingTimeSeek = quirks;
+#endif
         *requestCookie = client;
         return 0;
     } catch (const ServerShutdownException&) {
@@ -791,6 +807,10 @@ UpnpWebFileHandle Server::OpenCallback(
             return nullptr;
         auto client = requestCookie ? static_cast<const ClientObservation*>(requestCookie) : nullptr;
         auto quirks = client ? std::make_shared<Quirks>(client) : nullptr;
+#ifdef HAVE_FFMPEG
+        if (pendingTimeSeek && pendingTimeSeek->getClient() == client)
+            quirks = std::exchange(pendingTimeSeek, nullptr);
+#endif
         if (quirks && !quirks->isAllowed()) {
             auto clientIp = client && client->addr ? client->addr->getNameInfo(false) : "unknown";
             log_debug("Client blocked {}", clientIp);

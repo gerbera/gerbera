@@ -28,10 +28,12 @@
 #include "iohandler/io_handler.h"
 #include "util/grb_fs.h"
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <vector>
 
 extern "C" {
@@ -78,6 +80,9 @@ protected:
 
     /// @brief open file with offset
     off_t offset;
+    /// @brief Normal play time range. An explicit zero requests a new FLAC stream.
+    std::optional<std::chrono::milliseconds> audioStart;
+    std::optional<std::chrono::milliseconds> audioEnd;
 
     /// @brief remember end of input if still data to read
     bool isEOF { false };
@@ -89,11 +94,13 @@ protected:
     int init(const std::string& filename);
     /// @brief open input file and streams
     int open_input_file();
+    /// @brief Position the demuxer and report where to start feeding the filters.
+    int seekAudio(std::chrono::milliseconds& filterStart);
     /// @brief create output file and streams
     /// @param filename full path to file, if empty output is sent to buffer only
     int open_output_file(const std::string& filename);
     /// @brief create filter per stream
-    int init_filters(void);
+    int init_filters(std::chrono::milliseconds filterStart = {});
     /// @brief send remaining data to output before closing handler
     int flush_encoder(std::size_t stream_index);
     /// @brief convert input packet to output stream
@@ -105,12 +112,17 @@ protected:
 
 public:
     /// @brief Sets the filename to work with.
+    /// @param offset Input byte offset, mutually exclusive with audioStart.
+    /// @param audioStart Start a fresh FLAC stream at this play time.
+    /// @param audioEnd Exclusive end of a bounded play time range.
     explicit TranscodeInternalIOHandler(
         const fs::path& filename,
         fs::path tempPath,
-        const std::shared_ptr<TranscodingProfile>& profile,
-        const std::shared_ptr<CdsObject>& obj,
-        off_t offset = 0);
+        std::shared_ptr<TranscodingProfile> profile,
+        std::shared_ptr<CdsObject> obj,
+        off_t offset = 0,
+        std::optional<std::chrono::milliseconds> audioStart = {},
+        std::optional<std::chrono::milliseconds> audioEnd = {});
     ~TranscodeInternalIOHandler() override;
 
     /// @brief Opens file for reading (writing is not supported)

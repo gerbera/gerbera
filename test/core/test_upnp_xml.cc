@@ -34,6 +34,7 @@
 #include "upnp/headers.h"
 #include "upnp/xml_builder.h"
 #include "util/grb_net.h"
+#include "util/grb_time.h"
 #include "util/string_converter.h"
 #include "util/tools.h"
 
@@ -442,6 +443,22 @@ TEST_F(UpnpXmlTest, RenderObjectItemWithResources)
     EXPECT_STREQ(didlLiteXml.c_str(), expectedXml.str().c_str());
 }
 
+TEST(UpnpTimeSeekTest, AcceptsOpenAndBoundedNormalPlayTime)
+{
+    for (const auto* header : { "npt=1800.125-", "NPT=0:30:00.125-" }) {
+        auto time = parseTimeSeek(header);
+        ASSERT_TRUE(time);
+        EXPECT_EQ(time->start, std::chrono::milliseconds(1800125));
+        EXPECT_FALSE(time->end);
+    }
+    auto time = parseTimeSeek("npt=0-1:00:02.5");
+    ASSERT_TRUE(time);
+    EXPECT_EQ(time->start, std::chrono::milliseconds(0));
+    EXPECT_EQ(time->end, std::chrono::milliseconds(3602500));
+    for (const auto* bad : { "", "npt=1:60:00-", "npt=-1-", "npt=2-1", "npt=2-2", "npt=2-/3", "npt=99999999999999-", "npt=0.1- extra" })
+        EXPECT_FALSE(parseTimeSeek(bad));
+}
+
 TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
 {
     auto item = std::static_pointer_cast<CdsItem>(makeObjectWithRes());
@@ -481,7 +498,8 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
                 continue;
             EXPECT_NE(protocol.find(mime), std::string::npos);
 #ifdef HAVE_FFMPEG
-            EXPECT_NE(protocol.find(profile->encoder.getFormat() == "adts" ? "DLNA.ORG_OP=00" : "DLNA.ORG_OP=01"), std::string::npos);
+            const auto operations = profile->supportsTimeSeek(item->getMimeType()) ? "DLNA.ORG_OP=11" : "DLNA.ORG_OP=01";
+            EXPECT_NE(protocol.find(profile->encoder.getFormat() == "adts" ? "DLNA.ORG_OP=00" : operations), std::string::npos);
 #else
             EXPECT_NE(protocol.find("DLNA.ORG_OP=00"), std::string::npos);
 #endif

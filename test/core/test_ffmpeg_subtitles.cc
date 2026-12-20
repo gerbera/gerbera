@@ -41,8 +41,10 @@
 #include "upnp/clients.h"
 #include "upnp/compat.h"
 #include "upnp/xml_builder.h"
+#include "util/grb_fs.h"
 #include "util/mime.h"
 #include "util/string_converter.h"
+#include "util/tools.h"
 #ifdef HAVE_INOTIFY
 #include "content/inotify/autoscan_inotify.h"
 #ifdef HAVE_JS
@@ -54,10 +56,14 @@
 #include "../mock/database_mock.h"
 
 #include <array>
+#include <chrono>
+#include <cstdint>
 #include <gtest/gtest.h>
+#include <optional>
 
 extern "C" {
 #include <libavformat/version.h>
+#include <libavutil/intreadwrite.h>
 }
 
 class FfmpegSubtitleConfig final : public ConfigMock {
@@ -94,8 +100,10 @@ static std::string readAll(std::unique_ptr<IOHandler> io)
     io->open(UPNP_READ);
     while (result.size() < 1024 * 1024) {
         auto count = io->read(buffer.data(), buffer.size());
-        if (count <= 0)
+        if (count <= 0) {
+            EXPECT_EQ(count, GRB_READ_END);
             break;
+        }
         result.append(reinterpret_cast<const char*>(buffer.data()), count);
     }
     EXPECT_LT(result.size(), 1024U * 1024);
@@ -104,23 +112,93 @@ static std::string readAll(std::unique_ptr<IOHandler> io)
     return result;
 }
 
-TEST(FfmpegSoundtrackTest, ExtractsAudioAfterTheVideoStreamAndRejectsSilentVideo)
+/// @brief Select the main audio track for the streaming and file tests.
+static std::shared_ptr<TranscodingProfile> makeSoundtrackProfile()
 {
     auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Internal, "soundtrack");
     profile->encoder.setVCodec("none");
+    return profile;
+}
+
+/// @brief Read an independent stream without preparing a cached file.
+static std::string readSoundtrack(const fs::path& source, const std::shared_ptr<TranscodingProfile>& profile,
+    std::optional<std::chrono::milliseconds> start = {}, std::optional<std::chrono::milliseconds> end = {})
+{
+    return readAll(std::make_unique<TranscodeInternalIOHandler>(source, fs::temp_directory_path(), profile, nullptr, 0, start, end));
+}
+
+TEST(FfmpegSoundtrackTest, ExtractsAudioAfterTheVideoStreamAndRejectsSilentVideo)
+{
+    auto profile = makeSoundtrackProfile();
     profile->encoder.setACodec("aac");
     profile->encoder.setFormat("adts");
     const auto video = fs::absolute("fixtures/bpm-accuracy.mp4");
-    auto bytes = readAll(std::make_unique<TranscodeInternalIOHandler>(video, fs::temp_directory_path(), profile, nullptr));
+    auto bytes = readSoundtrack(video, profile);
     ASSERT_GT(bytes.size(), 7U);
     EXPECT_EQ(static_cast<unsigned char>(bytes[0]), 0xff);
     EXPECT_EQ(bytes[1] & 0xf0, 0xf0);
     profile->encoder.setACodec("flac");
     profile->encoder.setFormat("flac");
-    auto flac = readAll(std::make_unique<TranscodeInternalIOHandler>(video, fs::temp_directory_path(), profile, nullptr));
+    auto flac = readSoundtrack(video, profile);
     EXPECT_EQ(flac.substr(0, 4), "fLaC");
     TranscodeInternalIOHandler silent(fs::absolute("fixtures/embedded-subtitles.mkv"), fs::temp_directory_path(), profile, nullptr);
     EXPECT_THROW(silent.open(UPNP_READ), std::runtime_error);
+}
+
+TEST(FfmpegSoundtrackTest, StartsAnIndependentFlacStreamInsideAnAudioFrame)
+{
+    using namespace std::chrono_literals;
+    const auto video = fs::absolute("fixtures/bpm-accuracy.mp4");
+    auto pcm = makeSoundtrackProfile();
+    pcm->encoder.setFormat("s16le");
+    pcm->encoder.setACodec("pcm_s16le");
+    const auto full = readSoundtrack(video, pcm);
+
+    auto flac = makeSoundtrackProfile();
+    flac->encoder.setFormat("flac");
+    flac->encoder.setACodec("flac");
+    const auto dir = fs::temp_directory_path() / ("grb-test-soundtrack-" + generateRandomId());
+    ASSERT_TRUE(fs::create_directory(dir));
+    SoundtrackFile output;
+    output.path = dir / "audio.flac";
+    auto writeFlac = [&output](const std::string& bytes) {
+        EXPECT_EQ(bytes.substr(0, 4), "fLaC");
+        GrbFile(output.path).writeBinaryFile(reinterpret_cast<const std::byte*>(bytes.data()), bytes.size());
+    };
+    // Both positions cut through AAC frames. The second also seeks past the beginning.
+    for (auto start : { 37ms, 137ms }) {
+        SCOPED_TRACE(start.count());
+        writeFlac(readSoundtrack(video, flac, start));
+        // Decode the entire standalone FLAC, including the final partial frame.
+        const auto skip = start.count() * 48 * 2 * sizeof(std::int16_t); // 48 kHz stereo
+        ASSERT_GT(full.size(), skip);
+        EXPECT_EQ(readSoundtrack(output.path, pcm), full.substr(skip));
+    }
+
+    // Generate a varying stereo signal so a duplicated or missing sample at
+    // the join cannot hide in the silent AAC fixture.
+    flac->encoder.setAFilter("aeval=sin(n/17)|sin(n/31)");
+    const auto tone = readSoundtrack(video, flac);
+    flac->encoder.setAFilter({});
+    for (int rate : { 48000, 44100 }) {
+        SCOPED_TRACE(rate);
+        writeFlac(tone);
+        flac->setSampleFreq(rate == 48000 ? SOURCE : rate);
+        const auto whole = readSoundtrack(output.path, flac, 0ms, 190ms);
+        const auto first = readSoundtrack(output.path, flac, 0ms, 137ms);
+        const auto second = readSoundtrack(output.path, flac, 137ms, 190ms);
+        ASSERT_GE(first.size(), 12U);
+        EXPECT_EQ(AV_RB16(first.data() + 8), rate / 10); // STREAMINFO minimum block size
+        EXPECT_EQ(AV_RB16(first.data() + 10), rate / 10); // maximum block size
+        writeFlac(whole);
+        const auto reference = readSoundtrack(output.path, pcm);
+        ASSERT_EQ(reference.size(), rate * 190 / 1000 * 2 * sizeof(std::int16_t));
+        writeFlac(first);
+        const auto left = readSoundtrack(output.path, pcm);
+        ASSERT_EQ(left.size(), (rate * 137 + 500) / 1000 * 2 * sizeof(std::int16_t));
+        writeFlac(second);
+        EXPECT_EQ(left + readSoundtrack(output.path, pcm), reference);
+    }
 }
 
 TEST(FfmpegSoundtrackTest, SeeksInThePreparedAudioAndKeepsReadersIndependent)
@@ -128,8 +206,7 @@ TEST(FfmpegSoundtrackTest, SeeksInThePreparedAudioAndKeepsReadersIndependent)
     auto item = std::make_shared<CdsItem>(CdsEntryType::File);
     item->setLocation(fs::absolute("fixtures/bpm-accuracy.mp4"), CdsEntryType::File);
     item->setMimeType(MIME_TYPE_SOUNDTRACK);
-    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Internal, "soundtrack");
-    profile->encoder.setVCodec("none");
+    auto profile = makeSoundtrackProfile();
     SoundtrackCache cache;
     auto prepare = [&] { return cache.prepare(item, profile, fs::temp_directory_path()); };
     std::string lastTag;

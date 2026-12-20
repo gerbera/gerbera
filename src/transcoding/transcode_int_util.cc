@@ -69,6 +69,8 @@ extern "C" {
 
 #include "util/ffmpeg_compat.h"
 
+#include <algorithm>
+
 #define FILTERNAME_IN "in"
 #define FILTERNAME_OUT "out"
 
@@ -77,10 +79,12 @@ FilteringContext::FilteringContext(
     AVCodecContext* enc_ctx,
     std::size_t stream_index,
     const std::string& filter_spec,
-    const std::shared_ptr<TranscodingProfile>& profile)
+    const std::shared_ptr<TranscodingProfile>& profile,
+    bool timedFlac)
     : decContext(dec_ctx)
     , encContext(enc_ctx)
     , streamNumber(stream_index)
+    , timedFlac(timedFlac)
 {
     int ret = 0;
 
@@ -149,7 +153,7 @@ FilteringContext::FilteringContext(
         return;
     }
 
-    if (encContext->frame_size > 0 && buffersink_ctx->inputs && buffersink_ctx->inputs[0])
+    if (!timedFlac && encContext->frame_size > 0 && buffersink_ctx->inputs && buffersink_ctx->inputs[0])
         av_buffersink_set_frame_size(buffersink_ctx, encContext->frame_size);
 
     // Allocate encoder packet and frame
@@ -438,6 +442,9 @@ int FilteringContext::filterEncodeWriteFrame(
 {
     int ret;
 
+    if (drained)
+        return 0;
+
     log_debug("Pushing decoded frame to filters");
     // push the decoded frame into the filtergraph
     ret = av_buffersrc_add_frame_flags(this->buffersrc_ctx, frame, AV_BUFFERSRC_FLAG_KEEP_REF);
@@ -449,8 +456,13 @@ int FilteringContext::filterEncodeWriteFrame(
     // pull filtered frames from the filtergraph
     while (true) {
         log_debug("Pulling filtered frame from filters");
-        ret = av_buffersink_get_frame(this->buffersink_ctx, this->filtered_frame);
+        // A time range can end inside a FLAC block. Return the short last
+        // frame without padding it with silence.
+        ret = timedFlac
+            ? av_buffersink_get_samples(buffersink_ctx, filtered_frame, encContext->frame_size)
+            : av_buffersink_get_frame(buffersink_ctx, filtered_frame);
         if (ret < 0) {
+            drained = timedFlac && ret == AVERROR_EOF;
             /* if no more frames for output - returns AVERROR(EAGAIN)
              * if flushed and no more frames for output - returns AVERROR_EOF
              * rewrite retcode to 0 to show it as normal procedure completion
@@ -478,7 +490,8 @@ StreamContext::StreamContext(
     AVStream* stream,
     std::size_t streamNumber,
     AVFormatContext* inFormatContext,
-    const std::shared_ptr<TranscodingProfile>& profile)
+    const std::shared_ptr<TranscodingProfile>& profile,
+    bool timedFlac)
     : stream(stream)
     , streamNumber(streamNumber)
 {
@@ -503,6 +516,22 @@ StreamContext::StreamContext(
     /* Inform the decoder about the timebase for the packet timestamps.
      * This is highly recommended, but not mandatory. */
     this->dec_ctx->pkt_timebase = stream->time_base;
+
+    // AC-3 normally carries dither state across frames. Seed it from each
+    // frame for every time request, including the one starting at zero.
+    settings.timedFlac = timedFlac;
+    if (timedFlac && (dec->id == AV_CODEC_ID_AC3 || dec->id == AV_CODEC_ID_EAC3)) {
+        // FFmpeg #11578 can corrupt the right channel after an AC-3
+        // seek. The fix (7b8d6d4) did not bump the codec version. Count
+        // samples from zero on older builds, encoding only the requested gap.
+        if (avcodec_version() <= AV_VERSION_INT(63, 29, 101))
+            seekableAudio = false;
+        ret = av_opt_set_int(dec_ctx, "cons_noisegen", 1, AV_OPT_SEARCH_CHILDREN);
+        if (ret < 0) {
+            log_warning("Cannot set consistent AC-3 noise ({}), decoding from the beginning", av_err2str(ret));
+            seekableAudio = false;
+        }
+    }
 
     // STEP 3: Open decoder for audio/video
     // Reencode video & audio and remux subtitles etc.
@@ -671,6 +700,12 @@ int StreamContext::createEncoder(
             if (settings.highPrecision && settings.codecId == AV_CODEC_ID_FLAC) {
                 enc_ctx->sample_fmt = AV_SAMPLE_FMT_S32;
                 enc_ctx->bits_per_raw_sample = 24;
+            }
+            if (settings.timedFlac) {
+                // Prefer 100 ms blocks, or 50 ms for rates that would exceed
+                // the 16-bit FLAC block size.
+                const int block = enc_ctx->sample_rate / 10;
+                enc_ctx->frame_size = std::clamp(block > 65535 ? block / 2 : block, 16, 65535);
             }
             enc_ctx->time_base = (AVRational) { 1, enc_ctx->sample_rate };
         }

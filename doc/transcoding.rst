@@ -62,7 +62,21 @@ For a player that prefers uncompressed PCM, use a WAV profile with
 Use ``pcm_s16le`` for 16-bit receivers. To offer both formats, give the two
 profiles different names and map the soundtrack MIME type to each one.
 
-With these WAV and FLAC profiles, Gerbera prepares the audio on the first
+Virtual FLAC tracks with a duration advertise both time and byte seeking.
+A client can send an open-ended DLNA time request such as
+``TimeSeekRange.dlna.org: npt=0.000-`` to start immediately, or
+``npt=1800.000-`` to start at 30 minutes. Gerbera returns a fresh FLAC
+stream with its own header and reports the position in the response.
+For a gap between two cached sections, supply an end time, for example
+``npt=30.000-45.000``. The end is exclusive. A client can join sections
+locally by aligning the decoded audio blocks and updating FLAC frame
+numbers, checksums and stream metadata. On older FFmpeg builds affected
+by AC-3 decoder issue #11578, a seek can take longer. Gerbera decodes the
+preceding audio to restore decoder state, encoding only the requested range.
+Store it separately from byte ranges of the complete file. If a client
+also sends ``Range``, the byte request takes precedence.
+
+For ordinary WAV and FLAC requests, Gerbera prepares the audio on the first
 HTTP request, including HEAD. Browsing alone never starts a conversion.
 The initial request can take longer for a concert. Subsequent requests
 can seek by byte in the same output, independent of the movie's offsets.

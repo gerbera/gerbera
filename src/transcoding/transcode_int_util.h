@@ -57,6 +57,8 @@ private:
     AVFilterGraph* filter_graph = nullptr;
     AVPacket* encPacket = nullptr;
     AVFrame* filtered_frame = nullptr;
+    bool timedFlac;
+    bool drained {};
 
     bool createVideoBuffers();
     bool createVideoBufferSource(const std::string& name);
@@ -72,10 +74,13 @@ public:
         AVCodecContext* enc_ctx,
         std::size_t stream_index,
         const std::string& filter_spec,
-        const std::shared_ptr<TranscodingProfile>& profile);
+        const std::shared_ptr<TranscodingProfile>& profile,
+        bool timedFlac = false);
     virtual ~FilteringContext();
 
     operator bool() const { return filtered_frame != nullptr; }
+    /// @brief A bounded filter can finish before the demuxer reaches EOF.
+    bool isDrained() const { return drained; }
     int encodeWriteFrame(
         AVFormatContext* formatContext,
         bool flush);
@@ -95,6 +100,7 @@ struct TranscodingSettings {
     AVSampleFormat sampleFormat;
     int numChannels {};
     bool highPrecision {};
+    bool timedFlac {};
 };
 
 class StreamContext {
@@ -104,6 +110,7 @@ private:
     AVCodecContext* dec_ctx = nullptr;
     AVCodecContext* enc_ctx = nullptr;
     TranscodingSettings settings;
+    bool seekableAudio { true };
 
 public:
     AVFrame* dec_frame = nullptr;
@@ -112,10 +119,13 @@ public:
         AVStream* stream,
         std::size_t streamNumber,
         AVFormatContext* inFormatContext,
-        const std::shared_ptr<TranscodingProfile>& profile);
+        const std::shared_ptr<TranscodingProfile>& profile,
+        bool timedFlac = false);
     virtual ~StreamContext();
 
     int createEncoder(AVStream* out_stream, AVFormatContext* outFormatContext);
+    /// @brief Whether the decoder can reproduce the audio after a timestamp seek.
+    bool canSeekAudio() const { return seekableAudio; }
     int receiveFrame();
     int sendPacket(AVPacket* packet);
     AVCodecContext* getDecoder() { return dec_ctx; }
