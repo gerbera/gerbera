@@ -54,7 +54,7 @@ struct SoundtrackEntry {
     }
 
     Key key;
-    std::once_flag ready;
+    std::mutex prepareMutex;
     std::shared_ptr<SoundtrackFile> file;
 };
 
@@ -84,8 +84,10 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
         entry = recent.front();
     }
 
-    // Only requests for this particular track wait for the encode.
-    std::call_once(entry->ready, [&] {
+    // Serialize only this track. A failed encode must unwind directly to
+    // the caller and leave the entry available for a retry.
+    std::unique_lock<std::mutex> prepareLock(entry->prepareMutex);
+    if (!entry->file) {
         auto file = std::make_shared<SoundtrackFile>();
         TranscodeInternalIOHandler encoder(obj->getLocation(), tmpDir, profile, obj);
         if (profile->encoder.getFormat() == "wav") {
@@ -105,8 +107,9 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
             throw_std_runtime_error("Empty or changed soundtrack for {}", obj->getLocation().string());
         file->tag = fmt::format("\"{}\"", generateRandomId());
         entry->file = std::move(file);
-    });
+    }
     auto file = entry->file;
+    prepareLock.unlock();
     if (!file->path.empty()) {
         std::error_code ec;
         if (fs::file_size(file->path, ec) != static_cast<std::uintmax_t>(file->size)) {

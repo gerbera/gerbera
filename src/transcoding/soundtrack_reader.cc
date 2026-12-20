@@ -61,14 +61,17 @@ void SoundtrackReader::addHeaders(Headers& headers, bool wantDigest) const
     headers.addHeader("ETag", source->tag);
 #ifdef HAVE_RESOURCE_DIGEST
     if (wantDigest && prepared) {
-        std::call_once(source->hashed, [&] {
+        std::lock_guard<std::mutex> lock(source->digestMutex);
+        if (!source->digest) {
+            Headers result;
             FileIOHandler reader(source->path);
             reader.open(UPNP_READ);
-            reader.addDigestHeaders(source->digest, source->size);
+            reader.addDigestHeaders(result, source->size);
             reader.close();
-        });
-        if (source->digest.hasHeader("Repr-Digest"))
-            headers.addHeader("Repr-Digest", source->digest.getHeader("Repr-Digest"));
+            source->digest = result.getHeader("Repr-Digest");
+        }
+        if (!source->digest->empty())
+            headers.addHeader("Repr-Digest", *source->digest);
     }
 #endif
 }
