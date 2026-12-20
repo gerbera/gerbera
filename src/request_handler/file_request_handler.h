@@ -42,6 +42,7 @@
 #include <string>
 
 #include "upnp/xml_builder.h"
+#include "util/grb_time.h"
 
 class CdsObject;
 class CdsResource;
@@ -102,6 +103,10 @@ private:
         const std::shared_ptr<CdsObject>& obj,
         UpnpFileInfo* info);
 #ifdef HAVE_FFMPEG
+    /// @brief Validate an explicit time request without changing ordinary byte range handling.
+    std::optional<TimeSeekRange> soundtrackRange(
+        const std::shared_ptr<CdsObject>& obj,
+        const std::shared_ptr<TranscodingProfile>& profile) const;
     /// @brief Use the same representation for response headers and playback.
     std::unique_ptr<SoundtrackReader> openSoundtrack(
         const std::shared_ptr<CdsObject>& obj,

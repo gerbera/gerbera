@@ -52,6 +52,7 @@
 #ifdef HAVE_FFMPEG
 #include "transcoding/soundtrack_cache.h"
 #include "transcoding/soundtrack_reader.h"
+#include "transcoding/transcode_io_handler.h"
 #endif
 #include "transcoding/transcode_dispatcher.h"
 #include "upnp/compat.h"
@@ -178,6 +179,30 @@ bool FileRequestHandler::getInfo(
     return quirks && quirks->getClient();
 }
 
+#ifdef HAVE_FFMPEG
+std::optional<TimeSeekRange> FileRequestHandler::soundtrackRange(
+    const std::shared_ptr<CdsObject>& obj,
+    const std::shared_ptr<TranscodingProfile>& profile) const
+{
+    if (!quirks || !quirks->getRequestHeader("Range").empty())
+        return std::nullopt;
+    const auto request = quirks->getRequestHeader(UPNP_DLNA_TIME_SEEK_HEADER);
+    if (request.empty())
+        return std::nullopt;
+    const auto item = std::dynamic_pointer_cast<CdsItem>(obj);
+    if (!item || !profile->supportsTimeSeek(item->getMimeType()))
+        return std::nullopt;
+    auto time = parseTimeSeek(request);
+    auto main = item->getResource(ResourcePurpose::Content);
+    const auto duration = main ? HMSFToMilliseconds(main->getAttribute(ResourceAttribute::DURATION)) : 0;
+    if (!time || time->start.count() >= duration)
+        throw_std_runtime_error("Invalid time range for soundtrack {}", item->getID());
+    if (time->end && time->end->count() >= duration)
+        time->end.reset();
+    return time;
+}
+#endif
+
 std::string FileRequestHandler::getTranscodingInfo(
     const std::shared_ptr<CdsObject>& obj,
     UpnpFileInfo* info,
@@ -211,15 +236,25 @@ std::string FileRequestHandler::getTranscodingInfo(
     auto mainResource = obj->getResource(ResourcePurpose::Content);
     auto seekSize = mainResource ? transcodingProfile->getSeekSize(mainResource->getAttribute(ResourceAttribute::DURATION)) : -1;
 
+    auto resource = std::make_shared<CdsResource>(ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
 #ifdef HAVE_FFMPEG
-    if (auto audio = openSoundtrack(obj, transcodingProfile)) {
+    const auto time = soundtrackRange(obj, transcodingProfile);
+    if (time) {
+        const auto duration = mainResource->getAttribute(ResourceAttribute::DURATION);
+        const auto end = time->end ? millisecondsToHMSF(time->end->count()) : duration;
+        headers.addHeader(UPNP_DLNA_TIME_SEEK_HEADER, fmt::format("npt={}-{}/{}", millisecondsToHMSF(time->start.count()), end, duration));
+        headers.addHeader("Cache-Control", "private");
+        headers.addHeader("Vary", UPNP_DLNA_TIME_SEEK_HEADER);
+        resource->addOption(UPNP_DLNA_TIME_SEEK_HEADER, "1");
+    } else if (auto audio = openSoundtrack(obj, transcodingProfile)) {
+        if (transcodingProfile->supportsTimeSeek(MIME_TYPE_SOUNDTRACK) && mainResource && !mainResource->getAttribute(ResourceAttribute::DURATION).empty())
+            resource->addOption(UPNP_DLNA_TIME_SEEK_HEADER, "1");
         seekSize = audio->getSize();
         audio->addHeaders(headers, wantsDigest(*info));
     }
 #endif
 
     // Generate DLNA Headers, with the values the DIDL has for the transcoded resource
-    auto resource = std::make_shared<CdsResource>(ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
     if (!transcodingProfile->getDlnaProfile().empty())
         resource->addOption("dlnaProfile", transcodingProfile->getDlnaProfile());
     if (seekSize > 0)
@@ -233,6 +268,12 @@ std::string FileRequestHandler::getTranscodingInfo(
     if (seekSize > 0) {
         // libupnp sends Content-Length and answers range requests
         UpnpFileInfo_set_FileLength(info, seekSize);
+#ifdef HAVE_FFMPEG
+    } else if (time) {
+        // A time stream has its own FLAC header and no byte offsets in
+        // the complete representation. A clean chunk terminator matters.
+        UpnpFileInfo_set_FileLength(info, UPNP_USING_CHUNKED);
+#endif
     } else {
         // The length is unknown. Not UPNP_USING_CHUNKED: libupnp answers 406 Not Acceptable to
         // an HTTP/1.0 client, as chunked encoding exists only in HTTP/1.1. Without a length the
@@ -530,6 +571,8 @@ std::unique_ptr<IOHandler> FileRequestHandler::openTranscoding(
         throw_std_runtime_error("Requested transcoding of file {} but no profile matching the name {} found", path.c_str(), trProfile);
 
 #ifdef HAVE_FFMPEG
+    if (auto time = soundtrackRange(obj, transcodingProfile))
+        return std::make_unique<TranscodeInternalIOHandler>(path, config->getOption(ConfigVal::SERVER_TMPDIR), transcodingProfile, obj, 0, time->start, time->end);
     if (auto audio = openSoundtrack(obj, transcodingProfile))
         return audio;
 #endif

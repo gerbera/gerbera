@@ -64,24 +64,31 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/common.h>
 }
 
 #include "util/ffmpeg_compat.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
+#include <utility>
 
 TranscodeInternalIOHandler::TranscodeInternalIOHandler(
     const fs::path& filename,
     fs::path tempPath,
-    const std::shared_ptr<TranscodingProfile>& profile,
-    const std::shared_ptr<CdsObject>& obj,
-    off_t offset)
+    std::shared_ptr<TranscodingProfile> profile,
+    std::shared_ptr<CdsObject> obj,
+    off_t offset,
+    std::optional<std::chrono::milliseconds> audioStart,
+    std::optional<std::chrono::milliseconds> audioEnd)
     : file(filename)
     , tmpDir(std::move(tempPath))
-    , profile(profile)
-    , obj(obj)
+    , profile(std::move(profile))
+    , obj(std::move(obj))
     , offset(offset)
+    , audioStart(audioStart)
+    , audioEnd(audioEnd)
 {
     log_debug("path = {}", file.getPath().string());
 }
@@ -121,6 +128,12 @@ int TranscodeInternalIOHandler::init(const std::string& filename)
     int ret = open_input_file();
     if (ret < 0)
         return ret;
+    std::chrono::milliseconds filterStart {};
+    if (audioStart || audioEnd) {
+        ret = seekAudio(filterStart);
+        if (ret < 0)
+            return ret;
+    }
     ret = open_output_file(filename);
     if (ret < 0)
         return ret;
@@ -132,7 +145,7 @@ int TranscodeInternalIOHandler::init(const std::string& filename)
         if (ret < 0)
             return ret;
     }
-    ret = init_filters();
+    ret = init_filters(filterStart);
     if (ret < 0)
         return ret;
     packet = av_packet_alloc();
@@ -235,12 +248,12 @@ int TranscodeInternalIOHandler::open_input_file()
                 continue;
             }
             audioStream = streamNumber;
-            if (profile->encoder.getACodec() == avcodec_get_name(params->codec_id)
+            if (!audioStart && profile->encoder.getACodec() == avcodec_get_name(params->codec_id)
                 && profile->encoder.getAFilter().empty() && profile->getSampleFreq() == SOURCE
                 && profile->getNumChannels() == SOURCE)
                 continue; // Remux compatible packets without decoding or encoding.
         }
-        auto sCtx = std::make_shared<StreamContext>(stream, streamNumber, inFormatContext, profile);
+        auto sCtx = std::make_shared<StreamContext>(stream, streamNumber, inFormatContext, profile, audioStart.has_value());
         if (!*sCtx) {
             log_error("Cannot create context for #{}", streamNumber);
             return AVERROR_UNKNOWN;
@@ -254,6 +267,47 @@ int TranscodeInternalIOHandler::open_input_file()
     av_dump_format(inFormatContext, 0, file.getPath().c_str(), 0);
     log_debug("end '{}'", file.getPath().c_str());
     return ret;
+}
+
+int TranscodeInternalIOHandler::seekAudio(std::chrono::milliseconds& filterStart)
+{
+    if (!audioStart || audioStart->count() < 0 || (audioEnd && *audioEnd <= *audioStart)
+        || !audioStream || fileOutput || offset != 0
+        || profile->encoder.getFormat() != "flac" || profile->encoder.getACodec() != "flac")
+        return AVERROR(EINVAL);
+
+    const auto stream = inFormatContext->streams[*audioStream];
+    const auto params = as_codecpar(stream);
+    auto position = *audioStart;
+    if (profile->getSampleFreq() != SOURCE && profile->getSampleFreq() != params->sample_rate) {
+        // Start the resampler on a whole second so independent requests share
+        // its sample phase, with some audio before the requested boundary.
+        position = std::chrono::duration_cast<std::chrono::seconds>(position - std::chrono::milliseconds(100));
+    }
+
+    // Count decoded samples from the beginning when timestamps or seeking
+    // are unavailable. Leave enough pre-roll for codecs with overlapping frames.
+    const auto preroll = std::max<std::int64_t>(100, av_rescale_rnd(params->seek_preroll, 1000, params->sample_rate, AV_ROUND_UP));
+    if (position.count() <= preroll || !streamCtx.at(*audioStream)->canSeekAudio() || stream->start_time == AV_NOPTS_VALUE
+        || !inFormatContext->pb || !(inFormatContext->pb->seekable & AVIO_SEEKABLE_NORMAL))
+        return 0;
+
+    const auto skip = av_rescale_q(position.count() - preroll, { 1, 1000 }, stream->time_base);
+    if (skip < 0)
+        return AVERROR(EINVAL);
+    const auto timestamp = av_sat_add64(stream->start_time, skip);
+    int ret = avformat_seek_file(inFormatContext, stream->index, INT64_MIN, timestamp, timestamp, 0);
+    if (ret >= 0) {
+        filterStart = position;
+        return 0;
+    }
+
+    // A failed seek can leave the demuxer at an arbitrary position.
+    log_debug("Audio seek failed ({}), decoding from the beginning", av_err2str(ret));
+    streamCtx.clear();
+    audioStream.reset();
+    avformat_close_input(&inFormatContext);
+    return open_input_file();
 }
 
 int TranscodeInternalIOHandler::open_output_file(const std::string& filename)
@@ -341,7 +395,7 @@ int TranscodeInternalIOHandler::open_output_file(const std::string& filename)
     return ret;
 }
 
-int TranscodeInternalIOHandler::init_filters(void)
+int TranscodeInternalIOHandler::init_filters(std::chrono::milliseconds filterStart)
 {
     log_debug("start");
     for (const auto& [i, stream] : streamCtx) {
@@ -358,9 +412,36 @@ int TranscodeInternalIOHandler::init_filters(void)
             filter_spec = (!profile->encoder.getAFilter().empty())
                 ? profile->encoder.getAFilter()
                 : "anull"; /* passthrough (dummy) filter for audio */
+            if (filterStart.count() > 0) {
+                // Audio PTS in atrim are measured in samples, not stream ticks.
+                const auto input = inFormatContext->streams[i];
+                const AVRational samples { 1, stream->getDecoder()->sample_rate };
+                const auto origin = av_rescale_q(input->start_time, input->time_base, samples);
+                const auto skip = av_rescale_q(filterStart.count(), { 1, 1000 }, samples);
+                if (skip < 0)
+                    return AVERROR(EINVAL);
+                filter_spec = fmt::format("atrim=start_pts={},{}", av_sat_add64(origin, skip), filter_spec);
+            }
+            if (audioStart) {
+                // Trim after resampling. Round absolute boundaries so adjacent
+                // requests agree on the same sample even at e.g. 44.1 kHz.
+                const AVRational samples { 1, stream->getEncoder()->sample_rate };
+                const auto base = av_rescale_q(filterStart.count(), { 1, 1000 }, samples);
+                const auto first = av_rescale_q(audioStart->count(), { 1, 1000 }, samples);
+                if (base < 0 || first < base)
+                    return AVERROR(EINVAL);
+                filter_spec += fmt::format(",aformat=sample_rates={},atrim=start_sample={}", samples.den, first - base);
+                if (audioEnd) {
+                    const auto last = av_rescale_q(audioEnd->count(), { 1, 1000 }, samples);
+                    if (last <= first)
+                        return AVERROR(EINVAL);
+                    filter_spec += fmt::format(":end_sample={}", last - base);
+                }
+                filter_spec += ",asetpts=N/SR/TB";
+            }
         }
 
-        auto fCtx = std::make_shared<FilteringContext>(stream->getDecoder(), stream->getEncoder(), audioStream ? 0 : i, filter_spec, profile);
+        auto fCtx = std::make_shared<FilteringContext>(stream->getDecoder(), stream->getEncoder(), audioStream ? 0 : i, filter_spec, profile, audioStart.has_value());
         if (!*fCtx)
             return AVERROR_INVALIDDATA;
         filteringCtx.emplace(i, std::move(fCtx));
@@ -414,6 +495,10 @@ int TranscodeInternalIOHandler::filterPacket()
             ret = filter->filterEncodeWriteFrame(stream->dec_frame, outFormatContext);
             if (ret < 0)
                 return ret;
+        }
+        if (filter->isDrained()) {
+            av_packet_unref(packet);
+            return AVERROR_EOF;
         }
     } else {
         /* remux this frame without reencoding */
