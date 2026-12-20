@@ -58,7 +58,7 @@ sudo make install
 | Library             | Min Version  | Recommended  | Latest tested | Required?     | Note                             | Default  |
 | ------------------- | ------------ | ------------ | ------------- | ------------- | -------------------------------- | -------- |
 | [libupnp]           | 1.14.6       | 1.14.30      | 22.4.1        | XOR libnpupnp | UPnP protocol support            |          |
-| [libnpupnp]         | 4.2.1        | 5.1.2        | 6.3.2         | XOR libupnp   | Alternate UPnP protocol support  | Disabled |
+| [libnpupnp]         | 4.2.1        | 5.1.2        | 6.3.3         | XOR libupnp   | Alternate UPnP protocol support  | Disabled |
 | libuuid             |              |              |               | Depends on OS | Not required on \*BSD            |          |
 | [pugixml]           |              | 1.10         | 1.16          | Required      | XML file and data support        |          |
 | [jsoncpp]           | 1.7.4        | 1.9.6        | 1.9.8         | Required      | JSON data support                |          |

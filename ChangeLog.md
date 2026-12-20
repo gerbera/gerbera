@@ -25,6 +25,7 @@
 - Default Sorting for Browse
 - Define Limits for Containter Type Selection
 - Docker: fix ownership of files created with PUID/PGID, rename UID/GID to PUID/PGID
+- Docs: Add Minstrel to the list of supported UPnP clients
 - Extend Mime Mapping
 - Fix additional metadata import with taglib
 - Fix Alpine apk-tools download in Minimal CI
@@ -38,6 +39,7 @@
 - Fix hang when shutting down the SQLite thread
 - Fix hang when stopping Gerbera during startup
 - Fix import of configured ASF auxiliary attributes
+- Fix import for non-media files
 - Fix internal transcoding with ffmpeg
 - Fix internal video (mpeg) transcoding
 - Fix main debian package name
@@ -49,6 +51,7 @@
 - Fix UPnP client cache returning the wrong observation for a shared IP
 - Fix WavPack stack overflow by allocating entries on the heap
 - Fix: Link icon files instead of copying
+- Github Action Runners Optimization + Tests Impovements
 - Handle missing database objects in playlists and cuesheets
 - Hide GetSortExtensionCapabilities from dLeyna to avoid its crash
 - Improve logging for mime and extensions
@@ -61,6 +64,8 @@
 - Make Alpine package-index downloads resilient with HTTPS mirror fallback
 - Map AIFF MIME types to the built-in AIFF reader
 - Multiple Offset Overflow and Truncation Bugfixes
+- Optimize GitHub Actions + Bugfixes
+- Optimize UPnP metadata searches and stabilize result pages across databases
 - Pass the client quirks to the DIDL of search results
 - Prefer Alpine CDN bootstrap with verified GitLab fallback
 - Prefer artist-specific artwork over inherited track and folder images
@@ -77,6 +82,7 @@
 - Reject malformed search criteria instead of null-deref or infinite loop
 - Run Docker debug builds on native amd64 and arm64 runners
 - Seek in transcoded streams of constant bit rate
+- Serve on-demand SHA-256 representation digests and ETags for audio and artwork
 - Serve transcoded streams to HTTP/1.0 clients
 - Speed up subtitle indexing, drop subtitle-seek-size option
 - Split XmlPlaylist into extra file

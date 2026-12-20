@@ -974,7 +974,7 @@ bool ImportService::fillLayout(
         if (fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task, required ? deferredRemovals : std::nullopt) && required)
             complete = true;
 #ifdef HAVE_JS
-        if (stateEntry->getObject()->isMediaItem()) {
+        if (stateEntry->getObject() && stateEntry->getObject()->isMediaItem()) {
             for (int id : database->getRefObjects(stateEntry->getObject()->getID(), CdsEntryType::VirtualItem)) {
                 auto item = database->loadObject(id);
                 auto parent = item ? database->loadObject(item->getParentID()) : nullptr;

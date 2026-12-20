@@ -81,7 +81,7 @@ else
     GOOGLETEST="1.18.0"
     LASTFM="0.4.0"
     MATROSKA="1.7.2"
-    NPUPNP="6.3.2"
+    NPUPNP="6.3.3"
     PUGIXML="1.16"
     PUPNP="22.4.1"
     SPDLOG="1.17.0"

@@ -43,7 +43,7 @@ additions into you ``config.xml`` file
 
 - Update maximum versions of utf8cpp (5.0.1), cxxopts (3.3.1-gf81e75),
   pupnp (22.4.1), libpqxx (7.10.7), ffmpegthumbnailer (2.4.2),
-  fmt (12.2.1), npupnp (6.3.2), cmake(4.5.1)
+  fmt (12.2.1), npupnp (6.3.3), cmake(4.5.1)
 - Build for ubuntu 26.10
 - Updated docker_entry script
 - Use formatting for exception from fmtlib >= 11
