@@ -99,35 +99,6 @@ long long HMSFToMilliseconds(const std::string& time)
     return 0;
 }
 
-static std::optional<std::chrono::milliseconds> parseNpt(const std::string& timestamp)
-{
-    static const std::regex npt(R"(^(?:([0-9]{1,6}):([0-5][0-9]):([0-5][0-9])|([0-9]{1,10}))(?:\.([0-9]{1,3}))?$)");
-    std::smatch match;
-    if (!std::regex_match(timestamp, match, npt))
-        return std::nullopt;
-    auto fraction = match[5].str();
-    fraction.resize(3, '0');
-    if (match[4].matched)
-        return std::chrono::milliseconds(std::stoll(match[4].str()) * 1000 + std::stoi(fraction));
-    return std::chrono::milliseconds(HMSFToMilliseconds(fmt::format("{}:{}:{}.{}", match[1].str(), match[2].str(), match[3].str(), fraction)));
-}
-
-std::optional<TimeSeekRange> parseTimeSeek(const std::string& header)
-{
-    const auto dash = header.find('-');
-    if (header.size() > 48 || dash == std::string::npos || dash <= 4 || toLower(header.substr(0, 4)) != "npt=")
-        return std::nullopt;
-    auto start = parseNpt(header.substr(4, dash - 4));
-    if (!start)
-        return std::nullopt;
-    if (dash + 1 == header.size())
-        return TimeSeekRange { *start, std::nullopt };
-    auto end = parseNpt(header.substr(dash + 1));
-    if (!end || *end <= *start)
-        return std::nullopt;
-    return TimeSeekRange { *start, end };
-}
-
 static const auto timeFactors = std::map<GrbTimeType, std::vector<int>> {
     { GrbTimeType::Seconds, { 1, 60, 3600, 24 * 3600 } },
     { GrbTimeType::Minutes, { 1, 60, 24 * 60 } },

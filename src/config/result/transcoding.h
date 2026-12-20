@@ -229,20 +229,17 @@ public:
     /// duration (H:MM:SS.F), -1 if the profile is not seekable or the duration unknown
     off_t getSeekSize(const std::string& duration) const;
 
-    /// @brief Serve completed audio files for profiles with stable byte offsets.
-    bool isSeekableSoundtrack(const std::string& sourceMime) const
+    /// @brief Only complete FLAC files and fixed-width PCM support soundtrack byte ranges.
+    bool isSoundtrackProfile() const
     {
-        if (sourceMime != MIME_TYPE_SOUNDTRACK || trType != TranscodingType::Internal || !encoder.isAudioOnly())
+        if (!isEnabled() || isThumbnail() || trType != TranscodingType::Internal || !encoder.isAudioOnly())
             return false;
         const auto& codec = encoder.getACodec();
-        return (encoder.getFormat() == "wav" && (codec == "pcm_s16le" || codec == "pcm_s24le"))
-            || (encoder.getFormat() == "flac" && codec == "flac");
-    }
-
-    /// @brief Only virtual FLAC has both a byte representation and an independent time stream.
-    bool supportsTimeSeek(const std::string& sourceMime) const
-    {
-        return isSeekableSoundtrack(sourceMime) && encoder.getFormat() == "flac" && tm == "audio/flac";
+        if (encoder.getFormat() == "flac")
+            return tm == "audio/flac" && codec == "flac";
+        return encoder.getFormat() == "wav" && tm == "audio/wav"
+            && (codec == "pcm_s16le" || codec == "pcm_s24le")
+            && encoder.getAFilter().empty() && encoder.getMuxOpts().empty();
     }
 
     /// @brief identifies if the profile should be set as the first resource

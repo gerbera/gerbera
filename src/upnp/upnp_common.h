@@ -79,7 +79,6 @@
 #define UPNP_CLASS_DYNAMIC_CONTAINER "object.container.dynamicFolder"
 
 // transferMode
-#define UPNP_DLNA_TIME_SEEK_HEADER "TimeSeekRange.dlna.org"
 #define UPNP_DLNA_TRANSFER_MODE_HEADER "transferMode.dlna.org"
 #define UPNP_DLNA_TRANSFER_MODE_STREAMING "Streaming"
 #define UPNP_DLNA_TRANSFER_MODE_INTERACTIVE "Interactive"

@@ -27,15 +27,19 @@
 #ifdef HAVE_FFMPEG
 
 #include "iohandler/file_io_handler.h"
+#include "transcoding/transcode_io_handler.h"
 #include "upnp/headers.h"
 
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
 
-/// @brief The last reader or cache entry removes the private output.
+/// @brief A prepared FLAC file or just the header of an on-demand WAV.
 struct SoundtrackFile {
     ~SoundtrackFile();
     fs::path path;
+    WavHeader header;
     off_t size {};
     std::string tag;
 #ifdef HAVE_RESOURCE_DIGEST
@@ -44,15 +48,27 @@ struct SoundtrackFile {
 #endif
 };
 
-/// @brief Each request gets an independent file position and keeps the file alive.
-class SoundtrackReader final : public FileIOHandler {
+/// @brief Each request has an independent file or PCM position.
+class SoundtrackReader final : public IOHandler {
 public:
-    explicit SoundtrackReader(std::shared_ptr<SoundtrackFile> source);
-    off_t getSize() const;
+    SoundtrackReader(std::shared_ptr<SoundtrackFile> source,
+        std::shared_ptr<CdsObject> obj, std::shared_ptr<TranscodingProfile> profile);
+    off_t getSize() const { return source->size; }
     void addHeaders(Headers& headers, bool wantDigest) const;
+
+    void open(UpnpOpenFileMode_t mode) override;
+    grb_read_t read(std::byte* buf, std::size_t length) override;
+    void seek(off_t offset, int whence) override;
+    off_t tell() override { return prepared ? prepared->tell() : position; }
+    void close() override;
 
 private:
     std::shared_ptr<SoundtrackFile> source;
+    std::shared_ptr<CdsObject> obj;
+    std::shared_ptr<TranscodingProfile> profile;
+    std::optional<FileIOHandler> prepared;
+    std::unique_ptr<TranscodeInternalIOHandler> pcm;
+    off_t position {};
 };
 
 #endif // HAVE_FFMPEG

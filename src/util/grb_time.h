@@ -25,7 +25,6 @@ Gerbera - https://gerbera.io/
 #define __GRB_TIME_H__
 
 #include <chrono>
-#include <optional>
 #include <string>
 
 enum class GrbTimeType {
@@ -48,15 +47,6 @@ std::string millisecondsToHMSF(long long milliseconds);
 /// @brief converts a "H*:MM:SS.F*" representation to milliseconds
 long long HMSFToMilliseconds(const std::string& time);
 std::string millisecondsToString(long long milliseconds, bool all = false);
-
-/// @brief One DLNA normal play time interval, with an optional end.
-struct TimeSeekRange {
-    std::chrono::milliseconds start;
-    std::optional<std::chrono::milliseconds> end;
-};
-
-/// @brief Parse seconds or H:MM:SS, with up to millisecond precision.
-std::optional<TimeSeekRange> parseTimeSeek(const std::string& header);
 
 std::chrono::seconds currentTime();
 std::chrono::milliseconds currentTimeMS();

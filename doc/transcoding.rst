@@ -56,34 +56,35 @@ FLAC preserves up to 24-bit PCM.
 Decoding Dolby audio to FLAC does not restore lost detail or retain object
 metadata.
 
-For a player that prefers uncompressed PCM, use a WAV profile with
-``<mimetype>audio/wav</mimetype>`` and
-``<encoder format="wav" acodec="pcm_s24le" vcodec="none"/>``.
-Use ``pcm_s16le`` for 16-bit receivers. To offer both formats, give the two
-profiles different names and map the soundtrack MIME type to each one.
+The default profile above prepares a complete FLAC file on the first HTTP
+request, including HEAD. Browsing alone never starts a conversion. A long
+concert may take several seconds to start. Compatible FLAC packets are copied
+without re-encoding. Gerbera retains up to four recently used outputs in its
+temporary directory, plus any still being prepared or read. Each request has
+its own byte position. A change to the source size, modification time or
+audio settings causes Gerbera to prepare a new copy.
 
-Virtual FLAC tracks with a duration advertise both time and byte seeking.
-A client can send an open-ended DLNA time request such as
-``TimeSeekRange.dlna.org: npt=0.000-`` to start immediately, or
-``npt=1800.000-`` to start at 30 minutes. Gerbera returns a fresh FLAC
-stream with its own header and reports the position in the response.
-For a gap between two cached sections, supply an end time, for example
-``npt=30.000-45.000``. The end is exclusive. A client can join sections
-locally by aligning the decoded audio blocks and updating FLAC frame
-numbers, checksums and stream metadata. On older FFmpeg builds affected
-by AC-3 decoder issue #11578, a seek can take longer. Gerbera decodes the
-preceding audio to restore decoder state, encoding only the requested range.
-Store it separately from byte ranges of the complete file. If a client
-also sends ``Range``, the byte request takes precedence.
+For a faster start, replace the profile above with this one, keeping its
+name and mapping. Each virtual track still has a single audio resource.
 
-For ordinary WAV and FLAC requests, Gerbera prepares the audio on the first
-HTTP request, including HEAD. Browsing alone never starts a conversion.
-The initial request can take longer for a concert. Subsequent requests
-can seek by byte in the same output, independent of the movie's offsets.
-Each reader has its own position. Allow room in the server's temporary
-directory for four recently requested tracks plus any still being read.
-Changing the source size, modification time or audio settings causes
-Gerbera to prepare a new copy. Other audio formats stream sequentially.
+.. code-block:: xml
+
+    <profile name="soundtrack" enabled="yes" type="internal">
+      <mimetype>audio/wav</mimetype>
+      <first-resource>yes</first-resource>
+      <encoder format="wav" acodec="pcm_s24le" vcodec="none"/>
+    </profile>
+
+WAV consumes more bandwidth. Gerbera keeps only the header and decodes
+PCM on demand without writing a complete WAV file. Seeking late in a
+track can take longer because the decoder processes earlier samples to
+reproduce the exact bytes. Use ``pcm_s16le`` for 16-bit receivers. WAV requires
+a known duration and a RIFF file below 4 GiB. If only the container duration
+is available, shorter audio is padded with silence. Custom filters and muxer
+options are unavailable in this mode.
+
+Both profiles support ordinary HTTP byte ranges. No special player or
+time-based seek protocol is required.
 
 Theory of Operation
 ~~~~~~~~~~~~~~~~~~~

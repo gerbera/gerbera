@@ -903,14 +903,6 @@ std::string UpnpXMLBuilder::renderExtension(
     return {};
 }
 
-static const char* transcodeOperations(const CdsResource& resource)
-{
-    const bool bytes = resource.getHandlerType() == ContentHandler::INT_TRANSCODE || !resource.getAttribute(ResourceAttribute::SIZE).empty();
-    if (resource.getOption(UPNP_DLNA_TIME_SEEK_HEADER) == "1")
-        return bytes ? UPNP_DLNA_OP_SEEK_BOTH : UPNP_DLNA_OP_SEEK_TIME;
-    return bytes ? UPNP_DLNA_OP_SEEK_RANGE : UPNP_DLNA_OP_SEEK_DISABLED;
-}
-
 std::string UpnpXMLBuilder::getDLNAContentHeader(
     const std::string& contentType,
     const std::shared_ptr<CdsResource>& res,
@@ -921,7 +913,8 @@ std::string UpnpXMLBuilder::getDLNAContentHeader(
     auto seek = UPNP_DLNA_OP_SEEK_RANGE;
     auto conversion = UPNP_DLNA_NO_CONVERSION;
     if (res->getPurpose() == ResourcePurpose::Transcode) {
-        seek = transcodeOperations(*res);
+        if (res->getHandlerType() != ContentHandler::INT_TRANSCODE && res->getAttribute(ResourceAttribute::SIZE).empty())
+            seek = UPNP_DLNA_OP_SEEK_DISABLED;
         if (!quirks || !quirks->hasFlag(Quirk::ForceNoConversion))
             conversion = UPNP_DLNA_CONVERSION;
     }
@@ -1107,6 +1100,14 @@ std::pair<bool, int> UpnpXMLBuilder::insertTempTranscodingResource(
                 continue;
 
             // check for transcoding profile
+            if (itemMime == MIME_TYPE_SOUNDTRACK) {
+#ifdef HAVE_FFMPEG
+                if (!tp->isSoundtrackProfile())
+                    continue;
+#else
+                continue;
+#endif
+            }
             if (!tp->isEnabled())
                 continue;
 
@@ -1155,12 +1156,9 @@ std::pair<bool, int> UpnpXMLBuilder::insertTempTranscodingResource(
             }
 
 #ifdef HAVE_FFMPEG
-            // Prepared soundtracks have their own byte positions, independent of the movie.
-            const bool seekableInternal = (tp->getType() == TranscodingType::Internal && !tp->encoder.isAudioOnly())
-                || tp->isSeekableSoundtrack(itemMime);
+            const bool seekableInternal = tp->getType() == TranscodingType::Internal
+                && (!tp->encoder.isAudioOnly() || itemMime == MIME_TYPE_SOUNDTRACK);
             auto tRes = std::make_shared<CdsResource>(seekableInternal ? ContentHandler::INT_TRANSCODE : ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
-            if (tp->supportsTimeSeek(itemMime) && !mainResource->getAttribute(ResourceAttribute::DURATION).empty())
-                tRes->addOption(UPNP_DLNA_TIME_SEEK_HEADER, "1");
 #else
             auto tRes = std::make_shared<CdsResource>(ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
 #endif
@@ -1172,10 +1170,6 @@ std::pair<bool, int> UpnpXMLBuilder::insertTempTranscodingResource(
             tRes->addParameter(URL_PARAM_TRANSCODE, URL_VALUE_TRANSCODE);
 
             std::string targetMimeType = tp->getTargetMimeType();
-
-            if (itemMime == MIME_TYPE_SOUNDTRACK
-                && (tp->getType() != TranscodingType::Internal || !tp->encoder.isAudioOnly() || !startswith(targetMimeType, "audio/")))
-                continue;
 
             if (tp->isThumbnail()) {
                 tRes->setPurpose(ResourcePurpose::Thumbnail);
@@ -1402,7 +1396,15 @@ std::string UpnpXMLBuilder::buildProtocolInfo(
     auto extend = dlnaProfileString(resource, contentType, quirks);
 
     if (resource.getPurpose() == ResourcePurpose::Transcode) {
-        extend.append(fmt::format("{}={};{}={}", UPNP_DLNA_OP, transcodeOperations(resource), UPNP_DLNA_CONVERSION_INDICATOR, quirks && quirks->hasFlag(Quirk::ForceNoConversion) ? UPNP_DLNA_NO_CONVERSION : UPNP_DLNA_CONVERSION));
+        if (resource.getHandlerType() == ContentHandler::INT_TRANSCODE) {
+            extend.append(fmt::format("{}={};{}={}", UPNP_DLNA_OP, UPNP_DLNA_OP_SEEK_RANGE, UPNP_DLNA_CONVERSION_INDICATOR, quirks && quirks->hasFlag(Quirk::ForceNoConversion) ? UPNP_DLNA_NO_CONVERSION : UPNP_DLNA_CONVERSION));
+        } else {
+            // no seeking, 00, unless the profile has a constant bit rate and the resource
+            // a length: then byte ranges, 01, which are mapped to a start time for the agent
+            // and the media is converted, so set CI to 1
+            auto seek = resource.getAttribute(ResourceAttribute::SIZE).empty() ? UPNP_DLNA_OP_SEEK_DISABLED : UPNP_DLNA_OP_SEEK_RANGE;
+            extend.append(fmt::format("{}={};{}={}", UPNP_DLNA_OP, seek, UPNP_DLNA_CONVERSION_INDICATOR, quirks && quirks->hasFlag(Quirk::ForceNoConversion) ? UPNP_DLNA_NO_CONVERSION : UPNP_DLNA_CONVERSION));
+        }
     } else {
         extend.append(fmt::format("{}={};{}={}", UPNP_DLNA_OP, UPNP_DLNA_OP_SEEK_RANGE, UPNP_DLNA_CONVERSION_INDICATOR, UPNP_DLNA_NO_CONVERSION));
     }

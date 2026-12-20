@@ -34,7 +34,6 @@
 #include "upnp/headers.h"
 #include "upnp/xml_builder.h"
 #include "util/grb_net.h"
-#include "util/grb_time.h"
 #include "util/string_converter.h"
 #include "util/tools.h"
 
@@ -443,22 +442,6 @@ TEST_F(UpnpXmlTest, RenderObjectItemWithResources)
     EXPECT_STREQ(didlLiteXml.c_str(), expectedXml.str().c_str());
 }
 
-TEST(UpnpTimeSeekTest, AcceptsOpenAndBoundedNormalPlayTime)
-{
-    for (const auto* header : { "npt=1800.125-", "NPT=0:30:00.125-" }) {
-        auto time = parseTimeSeek(header);
-        ASSERT_TRUE(time);
-        EXPECT_EQ(time->start, std::chrono::milliseconds(1800125));
-        EXPECT_FALSE(time->end);
-    }
-    auto time = parseTimeSeek("npt=0-1:00:02.5");
-    ASSERT_TRUE(time);
-    EXPECT_EQ(time->start, std::chrono::milliseconds(0));
-    EXPECT_EQ(time->end, std::chrono::milliseconds(3602500));
-    for (const auto* bad : { "", "npt=1:60:00-", "npt=-1-", "npt=2-1", "npt=2-2", "npt=2-/3", "npt=99999999999999-", "npt=0.1- extra" })
-        EXPECT_FALSE(parseTimeSeek(bad));
-}
-
 TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
 {
     auto item = std::static_pointer_cast<CdsItem>(makeObjectWithRes());
@@ -473,11 +456,13 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
     profiles->add(filter);
     EXPECT_CALL(*config, getOption(ConfigVal::IMPORT_LIBOPTS_ENTRY_SEP)).WillRepeatedly(Return(" / "));
     EXPECT_CALL(*config, getTranscodingProfileListOption(_)).WillRepeatedly(Return(profiles));
-    for (const auto& [format, codec, mime, enabled] : {
-             std::make_tuple("adts", "aac", "audio/aac", true),
-             std::make_tuple("flac", "flac", "audio/flac", true),
-             std::make_tuple("wav", "pcm_s24le", "audio/wav", true),
-             std::make_tuple("flac", "flac", "audio/flac", false),
+    for (const auto& [format, codec, mime, enabled, valid] : {
+             std::make_tuple("adts", "aac", "audio/aac", true, false),
+             std::make_tuple("flac", "flac", "audio/flac", true, true),
+             std::make_tuple("wav", "pcm_s24le", "audio/wav", true, true),
+             std::make_tuple("wav", "pcm_s16le", "audio/wav", false, true),
+             std::make_tuple("flac", "flac", "audio/flac", false, true),
+             std::make_tuple("wav", "flac", "audio/wav", true, false),
          }) {
         profile->setEnabled(enabled);
         profile->setTargetMimeType(mime);
@@ -489,7 +474,12 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
         auto node = root.child("item");
         EXPECT_STREQ(node.child_value("upnp:album"), "Album");
         EXPECT_STREQ(node.child_value("upnp:albumArtURI"), "http://server/media/object_id/17/res_id/3/ext/file.jpg");
-        EXPECT_EQ(subject->getFirstResourcePath(item).empty(), !enabled);
+#ifdef HAVE_FFMPEG
+        const bool available = enabled && valid;
+#else
+        const bool available = false;
+#endif
+        EXPECT_EQ(subject->getFirstResourcePath(item).empty(), !available);
         EXPECT_FALSE(node.child("sec:CaptionInfoEx"));
         int tracks = 0;
         for (auto res : node.children("res")) {
@@ -497,17 +487,12 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
             if (protocol.find("image/jpeg") != std::string::npos)
                 continue;
             EXPECT_NE(protocol.find(mime), std::string::npos);
-#ifdef HAVE_FFMPEG
-            const auto operations = profile->supportsTimeSeek(item->getMimeType()) ? "DLNA.ORG_OP=11" : "DLNA.ORG_OP=01";
-            EXPECT_NE(protocol.find(profile->encoder.getFormat() == "adts" ? "DLNA.ORG_OP=00" : operations), std::string::npos);
-#else
-            EXPECT_NE(protocol.find("DLNA.ORG_OP=00"), std::string::npos);
-#endif
+            EXPECT_NE(protocol.find("DLNA.ORG_OP=01"), std::string::npos);
             EXPECT_STREQ(res.attribute("duration").value(), "123456");
             EXPECT_FALSE(res.attribute("size"));
             ++tracks;
         }
-        EXPECT_EQ(tracks, enabled ? 1 : 0);
+        EXPECT_EQ(tracks, available ? 1 : 0);
     }
 }
 

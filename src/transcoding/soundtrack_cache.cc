@@ -31,10 +31,10 @@
 #include "config/result/transcoding.h"
 #include "exceptions.h"
 #include "transcoding/soundtrack_reader.h"
-#include "transcoding/transcode_io_handler.h"
 #include "util/tools.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <tuple>
 #include <utility>
@@ -69,6 +69,8 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
     const std::shared_ptr<TranscodingProfile>& profile,
     const fs::path& tmpDir)
 {
+    if (!profile->isSoundtrackProfile())
+        throw_std_runtime_error("Invalid profile for soundtrack {}", obj->getID());
     auto key = soundtrackKey(obj->getLocation(), profile);
     std::shared_ptr<SoundtrackEntry> entry;
     {
@@ -76,9 +78,6 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
         auto it = std::find_if(recent.begin(), recent.end(), [&](const auto& file) { return file->key == key; });
         if (it == recent.end()) {
             recent.push_front(std::make_shared<SoundtrackEntry>(key));
-            // Keep the playing track and up to three upcoming tracks.
-            if (recent.size() > 4)
-                recent.pop_back();
         } else {
             recent.splice(recent.begin(), recent, it);
         }
@@ -88,20 +87,45 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
     // Only requests for this particular track wait for the encode.
     std::call_once(entry->ready, [&] {
         auto file = std::make_shared<SoundtrackFile>();
-        auto dir = (tmpDir / "grb-soundtrack-XXXXXX").string();
-        if (!mkdtemp(dir.data()))
-            throw_fmt_system_error("Creating soundtrack directory in {}", tmpDir.string());
-        file->path = fs::path(dir) / ("audio." + profile->encoder.getFormat());
         TranscodeInternalIOHandler encoder(obj->getLocation(), tmpDir, profile, obj);
-        if (encoder.run(file->path) != 0 || soundtrackKey(obj->getLocation(), profile) != key)
-            throw_std_runtime_error("Could not prepare soundtrack for {}", obj->getLocation().string());
-        file->size = fs::file_size(file->path);
-        if (!file->size)
-            throw_std_runtime_error("Empty soundtrack for {}", obj->getLocation().string());
+        if (profile->encoder.getFormat() == "wav") {
+            auto& header = file->header;
+            header = encoder.openWav();
+            file->size = static_cast<off_t>(header.bytes.size()) + header.dataSize + (header.dataSize & 1);
+        } else {
+            auto dir = (tmpDir / "grb-soundtrack-XXXXXX").string();
+            if (!mkdtemp(dir.data()))
+                throw_fmt_system_error("Creating soundtrack directory in {}", tmpDir.string());
+            file->path = fs::path(dir) / "audio.flac";
+            if (encoder.run(file->path) != 0)
+                throw_std_runtime_error("Could not prepare soundtrack for {}", obj->getLocation().string());
+            file->size = fs::file_size(file->path);
+        }
+        if (!file->size || soundtrackKey(obj->getLocation(), profile) != key)
+            throw_std_runtime_error("Empty or changed soundtrack for {}", obj->getLocation().string());
         file->tag = fmt::format("\"{}\"", generateRandomId());
         entry->file = std::move(file);
     });
-    return std::make_unique<SoundtrackReader>(entry->file);
+    auto file = entry->file;
+    if (!file->path.empty()) {
+        std::error_code ec;
+        if (fs::file_size(file->path, ec) != static_cast<std::uintmax_t>(file->size)) {
+            std::lock_guard<std::mutex> lock(mutex);
+            recent.remove(entry);
+            throw_std_runtime_error("Temporary soundtrack changed for {}", obj->getLocation().string());
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        entry.reset();
+        // Keep four recent results. Only in-flight preparations hold an
+        // additional entry reference. Readers retain the file independently.
+        std::size_t retained = 0;
+        recent.remove_if([&](const auto& candidate) {
+            return ++retained > 4 && candidate.use_count() == 1;
+        });
+    }
+    return std::make_unique<SoundtrackReader>(std::move(file), obj, profile);
 }
 
 #endif // HAVE_FFMPEG
