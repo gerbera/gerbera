@@ -858,6 +858,9 @@ Required for :confval:`profile type` = ``internal``
    ..
 
     Set output stream video codec. This must correspond with :confval:`profile dlna-profile`.
+    Use ``none`` to select the first usable audio stream only. Matching audio
+    packets are copied when no filter, channel count or sample rate is requested.
+    See :ref:`video-soundtracks` for the optional virtual music folder.
     See https://ffmpeg.org/ffmpeg-codecs.html for allowed values.
 
    .. confval:: encoder afilter

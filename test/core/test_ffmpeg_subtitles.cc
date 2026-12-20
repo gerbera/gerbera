@@ -27,6 +27,7 @@
 #include "cds/cds_resource.h"
 #include "config/config_setup.h"
 #include "config/result/directory_tweak.h"
+#include "config/result/transcoding.h"
 #include "content/content_manager.h"
 #include "context.h"
 #include "iohandler/io_handler.h"
@@ -34,6 +35,7 @@
 #include "metadata/metadata_enums.h"
 #include "metadata/metadata_service.h"
 #include "request_handler/file_request_handler.h"
+#include "transcoding/transcode_io_handler.h"
 #include "upnp/clients.h"
 #include "upnp/compat.h"
 #include "upnp/xml_builder.h"
@@ -88,15 +90,35 @@ static std::string readAll(std::unique_ptr<IOHandler> io)
     std::array<std::byte, 1024> buffer {};
 
     io->open(UPNP_READ);
-    while (true) {
+    while (result.size() < 1024 * 1024) {
         auto count = io->read(buffer.data(), buffer.size());
         if (count <= 0)
             break;
         result.append(reinterpret_cast<const char*>(buffer.data()), count);
     }
+    EXPECT_LT(result.size(), 1024U * 1024);
     io->close();
 
     return result;
+}
+
+TEST(FfmpegSoundtrackTest, ExtractsAudioAfterTheVideoStreamAndRejectsSilentVideo)
+{
+    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Internal, "soundtrack");
+    profile->encoder.setVCodec("none");
+    profile->encoder.setACodec("aac");
+    profile->encoder.setFormat("adts");
+    const auto video = fs::absolute("fixtures/bpm-accuracy.mp4");
+    auto bytes = readAll(std::make_unique<TranscodeInternalIOHandler>(video, fs::temp_directory_path(), profile, nullptr));
+    ASSERT_GT(bytes.size(), 7U);
+    EXPECT_EQ(static_cast<unsigned char>(bytes[0]), 0xff);
+    EXPECT_EQ(bytes[1] & 0xf0, 0xf0);
+    profile->encoder.setACodec("flac");
+    profile->encoder.setFormat("flac");
+    auto flac = readAll(std::make_unique<TranscodeInternalIOHandler>(video, fs::temp_directory_path(), profile, nullptr));
+    EXPECT_EQ(flac.substr(0, 4), "fLaC");
+    TranscodeInternalIOHandler silent(fs::absolute("fixtures/embedded-subtitles.mkv"), fs::temp_directory_path(), profile, nullptr);
+    EXPECT_THROW(silent.open(UPNP_READ), std::runtime_error);
 }
 
 TEST(FfmpegSubtitleTest, ImportsAndServesEmbeddedSubtitles)

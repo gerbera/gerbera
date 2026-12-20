@@ -31,6 +31,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 extern "C" {
@@ -55,10 +56,14 @@ protected:
     std::map<std::size_t, std::shared_ptr<FilteringContext>> filteringCtx;
     /// @brief Details on streams
     std::map<std::size_t, std::shared_ptr<StreamContext>> streamCtx;
+    /// @brief Input stream mapped to output 0 by an audio-only profile.
+    std::optional<std::size_t> audioStream;
+    off_t outputPosition {};
     /// @brief storage for active packet
     AVPacket* packet = nullptr;
     /// @brief output of transcoding not yet read by client
     std::vector<std::byte> extraData;
+    std::size_t bufferOffset {};
 
     /// @brief Name of the file
     GrbFile file;
@@ -74,7 +79,7 @@ protected:
     /// @brief open file with offset
     off_t offset;
 
-    /// brief remember end of input if still data to read
+    /// @brief remember end of input if still data to read
     bool isEOF { false };
 
     /// @brief lock against multiple access from client

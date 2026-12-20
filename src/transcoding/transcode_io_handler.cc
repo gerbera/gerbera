@@ -68,6 +68,7 @@ extern "C" {
 
 #include "util/ffmpeg_compat.h"
 
+#include <algorithm>
 #include <cstring>
 
 TranscodeInternalIOHandler::TranscodeInternalIOHandler(
@@ -133,61 +134,32 @@ grb_read_t TranscodeInternalIOHandler::read(std::byte* buf, std::size_t length)
     std::lock_guard<std::mutex> lock(mutex);
     log_debug("read {} {}", file.getPath().string(), length);
 
-    std::size_t index = 0;
-    if (extraData.size() > 0) {
-        std::size_t bytesToWrite = length > extraData.size() ? extraData.size() : length;
-        std::memcpy(buf, extraData.data(), bytesToWrite);
-        index += bytesToWrite;
-        length -= bytesToWrite;
-        if (length == 0) {
-            if (extraData.size() > bytesToWrite)
-                extraData = std::vector<std::byte>(extraData.data() + bytesToWrite, extraData.data() + extraData.size());
-            else
-                extraData.clear();
-            return bytesToWrite;
-        }
-    }
-    if (isEOF) {
-        if (index > 0) {
-            return grb_read_t(index); // successful read
-        }
-        return GRB_READ_END;
-    }
-
-    extraData.clear();
-
-    while (length > 0) {
-        auto ret = filterPacket();
-        if (ret == AVERROR_EOF || ret == AVERROR(EAGAIN)) {
-            ret = closeOutput();
+    std::size_t written = 0;
+    while (written < length) {
+        if (bufferOffset == extraData.size()) {
+            if (isEOF)
+                break;
+            auto ret = filterPacket();
+            if (ret == AVERROR_EOF || ret == AVERROR(EAGAIN)) {
+                ret = closeOutput();
+                isEOF = true;
+            }
             if (ret < 0) {
-                log_error("Error occurred: {}", av_err2str(ret));
+                log_error("Transcoding failed: {}", av_err2str(ret));
+                return GRB_READ_ERROR;
             }
-            isEOF = true;
+            extraData = readBuffer();
+            bufferOffset = 0;
         }
-        if (ret < 0)
-            return GRB_READ_ERROR;
-
-        auto buffer = readBuffer();
-        std::size_t bytesToWrite = length > buffer.size() ? buffer.size() : length;
-        if (buffer.size() > 0)
-            std::memcpy(buf + index, buffer.data(), bytesToWrite);
-        index += bytesToWrite;
-        length -= bytesToWrite;
-        if (length == 0) {
-            if (buffer.size() > bytesToWrite)
-                extraData = std::vector<std::byte>(buffer.data() + bytesToWrite, buffer.data() + buffer.size());
-            return grb_read_t(index); // successful read
-        }
-        if (isEOF) {
-            if (index > 0) {
-                return grb_read_t(index); // successful read
-            }
-            return GRB_READ_END;
+        auto count = std::min(length - written, extraData.size() - bufferOffset);
+        if (count) {
+            std::memcpy(buf + written, extraData.data() + bufferOffset, count);
+            bufferOffset += count;
+            written += count;
         }
     }
-
-    return GRB_READ_ERROR; // length is 0 without reading data
+    outputPosition += written;
+    return grb_read_t(written);
 }
 
 void TranscodeInternalIOHandler::seek(off_t offset, int whence)
@@ -197,16 +169,26 @@ void TranscodeInternalIOHandler::seek(off_t offset, int whence)
     if (!inFormatContext || !inFormatContext->pb)
         return;
 
+    // Output byte offsets never correspond to offsets in the movie.
+    if (audioStream) {
+        if (offset == 0 && whence == SEEK_SET && !outputPosition)
+            return;
+        throw_std_runtime_error("Audio extraction is sequential");
+    }
+
     // https://www.ffmpeg.org/doxygen/8.0/avio_8h.html#a03e23bf0144030961c34e803c71f614f
     if (avio_seek(inFormatContext->pb, offset, whence) < 0) {
         throw_std_runtime_error("avio_seek failed");
     }
     extraData.clear();
+    bufferOffset = 0;
 }
 
 off_t TranscodeInternalIOHandler::tell()
 {
     std::lock_guard<std::mutex> lock(mutex);
+    if (audioStream)
+        return outputPosition;
     if (inFormatContext && inFormatContext->pb)
         return avio_tell(inFormatContext->pb);
     return -1;
@@ -232,14 +214,32 @@ int TranscodeInternalIOHandler::open_input_file()
         return ret;
     }
 
+    // Match the first usable audio stream recorded by FfmpegHandler on the
+    // main resource. Never open a video decoder for an audio-only profile.
     for (std::size_t streamNumber = 0; streamNumber < inFormatContext->nb_streams; streamNumber++) {
-        auto sCtx = std::make_shared<StreamContext>(inFormatContext->streams[streamNumber], streamNumber, inFormatContext, profile);
-        if (!sCtx || !(*sCtx)) {
+        auto stream = inFormatContext->streams[streamNumber];
+        if (profile->encoder.isAudioOnly()) {
+            auto params = as_codecpar(stream);
+            if (audioStream || params->codec_type != AVMEDIA_TYPE_AUDIO || params->sample_rate <= 0) {
+                stream->discard = AVDISCARD_ALL;
+                continue;
+            }
+            audioStream = streamNumber;
+            if (profile->encoder.getACodec() == avcodec_get_name(params->codec_id)
+                && profile->encoder.getAFilter().empty() && profile->getSampleFreq() == SOURCE
+                && profile->getNumChannels() == SOURCE)
+                continue; // Remux compatible packets without decoding or encoding.
+        }
+        auto sCtx = std::make_shared<StreamContext>(stream, streamNumber, inFormatContext, profile);
+        if (!*sCtx) {
             log_error("Cannot create context for #{}", streamNumber);
             return AVERROR_UNKNOWN;
         }
         streamCtx.emplace(streamNumber, std::move(sCtx));
     }
+
+    if (profile->encoder.isAudioOnly() && !audioStream)
+        return AVERROR_STREAM_NOT_FOUND;
 
     av_dump_format(inFormatContext, 0, file.getPath().c_str(), 0);
     log_debug("end '{}'", file.getPath().c_str());
@@ -262,12 +262,21 @@ int TranscodeInternalIOHandler::open_output_file(const std::string& filename)
     }
 
     for (std::size_t streamNumber = 0; streamNumber < inFormatContext->nb_streams; streamNumber++) {
+        if (audioStream && streamNumber != *audioStream)
+            continue;
         AVStream* out_stream = avformat_new_stream(outFormatContext, nullptr);
         if (!out_stream) {
             log_error("Failed allocating output stream #{}", streamNumber);
             return AVERROR_UNKNOWN;
         }
-        ret = streamCtx.at(streamNumber)->createEncoder(out_stream, outFormatContext);
+        if (audioStream && streamCtx.empty()) {
+            auto input = inFormatContext->streams[streamNumber];
+            ret = avcodec_parameters_copy(as_codecpar(out_stream), as_codecpar(input));
+            as_codecpar(out_stream)->codec_tag = 0;
+            out_stream->time_base = input->time_base;
+        } else {
+            ret = streamCtx.at(streamNumber)->createEncoder(out_stream, outFormatContext);
+        }
         if (ret < 0) {
             log_error("Could not create output encoder for '{}'", filename);
             return ret;
@@ -323,7 +332,7 @@ int TranscodeInternalIOHandler::open_output_file(const std::string& filename)
 int TranscodeInternalIOHandler::init_filters(void)
 {
     log_debug("start");
-    for (std::size_t i = 0; i < inFormatContext->nb_streams; i++) {
+    for (const auto& [i, stream] : streamCtx) {
         if (!(as_codecpar(inFormatContext->streams[i])->codec_type == AVMEDIA_TYPE_AUDIO
                 || as_codecpar(inFormatContext->streams[i])->codec_type == AVMEDIA_TYPE_VIDEO))
             continue;
@@ -339,7 +348,9 @@ int TranscodeInternalIOHandler::init_filters(void)
                 : "anull"; /* passthrough (dummy) filter for audio */
         }
 
-        auto fCtx = std::make_shared<FilteringContext>(streamCtx.at(i)->getDecoder(), streamCtx.at(i)->getEncoder(), i, filter_spec, profile);
+        auto fCtx = std::make_shared<FilteringContext>(stream->getDecoder(), stream->getEncoder(), audioStream ? 0 : i, filter_spec, profile);
+        if (!*fCtx)
+            return AVERROR_INVALIDDATA;
         filteringCtx.emplace(i, std::move(fCtx));
     }
     log_debug("end");
@@ -360,13 +371,16 @@ int TranscodeInternalIOHandler::filterPacket()
     int ret = av_read_frame(inFormatContext, packet);
     if (ret < 0) {
         log_debug("(error '{}')", av_err2str(ret));
-        return AVERROR(EAGAIN);
+        return audioStream ? ret : AVERROR(EAGAIN);
     }
     std::size_t stream_index = packet->stream_index;
     log_debug("Demuxer gave frame of stream_index #{}", stream_index);
-    auto filter = filteringCtx.at(stream_index);
-
-    if (filter && *filter) {
+    if (audioStream && stream_index != *audioStream) {
+        av_packet_unref(packet);
+        return 0;
+    }
+    if (auto it = filteringCtx.find(stream_index); it != filteringCtx.end()) {
+        const auto& filter = it->second;
         auto stream = streamCtx.at(stream_index);
 
         log_debug("Going to reencode&filter the frame");
@@ -374,7 +388,7 @@ int TranscodeInternalIOHandler::filterPacket()
         ret = stream->sendPacket(packet);
         if (ret < 0) {
             log_error("Decoding failed (error '{}')", av_err2str(ret));
-            return AVERROR(EAGAIN);
+            return audioStream ? ret : AVERROR(EAGAIN);
         }
 
         while (ret >= 0) {
@@ -391,9 +405,11 @@ int TranscodeInternalIOHandler::filterPacket()
         }
     } else {
         /* remux this frame without reencoding */
+        if (audioStream)
+            packet->stream_index = 0;
         av_packet_rescale_ts(packet,
             inFormatContext->streams[stream_index]->time_base,
-            outFormatContext->streams[stream_index]->time_base);
+            outFormatContext->streams[packet->stream_index]->time_base);
 
         ret = av_interleaved_write_frame(outFormatContext, packet);
         if (ret < 0) {
@@ -441,11 +457,7 @@ int TranscodeInternalIOHandler::closeOutput()
 {
     int ret = 0;
     /* flush decoders, filters and encoders */
-    for (std::size_t i = 0; i < inFormatContext->nb_streams; i++) {
-        auto filter = filteringCtx.at(i);
-        if (!filter || !*filter)
-            continue;
-
+    for (const auto& [i, filter] : filteringCtx) {
         auto inputContext = streamCtx.at(i);
 
         log_debug("Flushing stream #{} decoder", i);
