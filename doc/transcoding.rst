@@ -18,6 +18,45 @@ player can not handle. The transcoding feature makes it possible to access such 
 Last but not least - subtitles. Only a few devices provide subtitle support, usually it's a proprietary solution not
 covered by UPnP. Using transcoding you can enable subtitles independent of the player device.
 
+.. _video-soundtracks:
+
+Video soundtracks as music
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With JavaScript and FFmpeg enabled, Gerbera can add **Audio → Soundtracks**
+alongside your usual video folders. Each entry points to its original video.
+The music player receives the title, available metadata and artwork, and an
+audio stream. Gerbera does not store a separate audio file.
+
+Select ``importVideoWithSoundtrack`` as the ``video-file`` function in the
+JavaScript virtual layout. Add this mapping and profile to your transcoding
+configuration, then reimport the videos. The default video layout is unchanged.
+
+.. code-block:: xml
+
+    <transcoding enabled="yes">
+      <mimetype-profile-mappings>
+        <transcode mimetype="application/x-gerbera-soundtrack" using="soundtrack"/>
+      </mimetype-profile-mappings>
+      <profiles>
+        <profile name="soundtrack" enabled="yes" type="internal">
+          <mimetype>audio/flac</mimetype>
+          <first-resource>yes</first-resource>
+          <encoder format="flac" acodec="flac" vcodec="none"/>
+        </profile>
+      </profiles>
+    </transcoding>
+
+Gerbera selects the first audio stream with a valid sample rate, as it does
+for the main resource during import. This profile retains the original
+channel count, including 5.1 and 7.1. Leave playback mixing to the receiver.
+For a stereo-only client that cannot downmix, add
+``<audio-channels>2</audio-channels>`` before the encoder in its profile.
+FLAC preserves up to 24-bit PCM.
+Decoding Dolby audio to FLAC does not restore lost detail or retain object
+metadata. This is a sequential stream. Clients cannot seek to arbitrary
+byte offsets in the original movie using positions from the audio stream.
+
 Theory of Operation
 ~~~~~~~~~~~~~~~~~~~
 

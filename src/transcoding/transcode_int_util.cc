@@ -173,11 +173,6 @@ FilteringContext::~FilteringContext()
     avfilter_inout_free(&outputs);
     if (filter_graph) {
         log_debug("avfilter_graph_free #{}", streamNumber);
-        // all filters are globally managed
-        if (filter_graph->filters) {
-            filter_graph->filters[0] = nullptr;
-            filter_graph->nb_filters = 0;
-        }
         avfilter_graph_free(&filter_graph);
         av_packet_free(&encPacket);
         av_frame_free(&filtered_frame);
@@ -547,8 +542,10 @@ StreamContext::StreamContext(
     // STEP 6: Override with profile settings if set
     if (profile->getSampleFreq() != SOURCE)
         settings.sampleRate = profile->getSampleFreq(); // fix with bits_per_sample
-    if (profile->getNumChannels() != SOURCE)
+    if (profile->encoder.isAudioOnly()) {
         settings.numChannels = profile->getNumChannels();
+        settings.highPrecision = av_get_bytes_per_sample(dec_ctx->sample_fmt) > 2;
+    }
     if (profile->encoder.getWidth() != SOURCE)
         settings.width = profile->encoder.getWidth();
     if (profile->encoder.getHeight() != SOURCE)
@@ -643,12 +640,16 @@ int StreamContext::createEncoder(
 
             // Channel layout API changes across FFmpeg versions
 #if (LIBAVCODEC_VERSION_INT < AV_VERSION_INT(59, 0, 0))
-            enc_ctx->channel_layout = dec_ctx->channel_layout;
+            enc_ctx->channel_layout = settings.numChannels > 0 ? av_get_default_channel_layout(settings.numChannels) : dec_ctx->channel_layout;
             enc_ctx->channels = av_get_channel_layout_nb_channels(enc_ctx->channel_layout);
 #else
-            ret = av_channel_layout_copy(&enc_ctx->ch_layout, &dec_ctx->ch_layout);
-            if (ret < 0)
-                return ret;
+            if (settings.numChannels > 0)
+                av_channel_layout_default(&enc_ctx->ch_layout, settings.numChannels);
+            else {
+                ret = av_channel_layout_copy(&enc_ctx->ch_layout, &dec_ctx->ch_layout);
+                if (ret < 0)
+                    return ret;
+            }
 #endif
 
             // Set first supported sample format
@@ -665,6 +666,12 @@ int StreamContext::createEncoder(
             enc_ctx->sample_fmt = (ret >= 0 && sample_fmts) ? sample_fmts[0] : settings.sampleFormat;
 #endif
 
+            // The first FLAC sample format is 16-bit. Preserve high resolution
+            // PCM and use 24-bit precision for floating-point decoder output.
+            if (settings.highPrecision && settings.codecId == AV_CODEC_ID_FLAC) {
+                enc_ctx->sample_fmt = AV_SAMPLE_FMT_S32;
+                enc_ctx->bits_per_raw_sample = 24;
+            }
             enc_ctx->time_base = (AVRational) { 1, enc_ctx->sample_rate };
         }
 

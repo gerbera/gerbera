@@ -747,13 +747,19 @@ std::string UpnpXMLBuilder::renderResourceURL(
         }
     }
 
+    const auto* media = dynamic_cast<const CdsItem*>(&item);
     // Standard Resource
     if (url.empty()) {
         if (purpose == ResourcePurpose::Transcode) {
             // Transcoded resources dont set a resId, uses pr_name from params instead.
             url = mediaContentBuilder.buildUrl(virtualURL, item.getID());
         } else {
-            url = mediaContentBuilder.buildUrl(virtualURL, item.getID(), res.getResId());
+            auto id = item.getID();
+            // Artwork belongs to the original container. TagLib needs its
+            // actual MIME type to read an embedded cover.
+            if (purpose == ResourcePurpose::Thumbnail && item.getRefID() > CDS_ID_ROOT && media && media->getMimeType() == MIME_TYPE_SOUNDTRACK)
+                id = item.getRefID();
+            url = mediaContentBuilder.buildUrl(virtualURL, id, res.getResId());
         }
     }
 
@@ -767,7 +773,6 @@ std::string UpnpXMLBuilder::renderResourceURL(
         && res.getParameters().empty() && res.getOptions().empty()) {
         try {
             const auto source = std::dynamic_pointer_cast<CdsItem>(database->loadObject(item.getRefID(), clientGroup.empty() ? DEFAULT_CLIENT_GROUP : clientGroup));
-            const auto* media = dynamic_cast<const CdsItem*>(&item);
             const auto original = source ? source->getResource(res.getResId()) : nullptr;
             if (source && media && source->getEntryType() == CdsEntryType::File && !source->isVirtual()
                 && source->getLocation() == item.getLocation() && source->getMimeType() == media->getMimeType()
@@ -822,6 +827,13 @@ std::string UpnpXMLBuilder::getFirstResourcePath(
     const std::shared_ptr<CdsItem>& item) const
 {
     auto res = item->getResource(ResourcePurpose::Content);
+    if (res && item->getMimeType() == MIME_TYPE_SOUNDTRACK) {
+        std::deque<std::shared_ptr<CdsResource>> streams;
+        insertTempTranscodingResource(item, nullptr, streams, false);
+        if (streams.empty())
+            return {};
+        res = streams.front();
+    }
     if (res)
         return renderResourceURL(*item, *res, {});
     return {};
@@ -1134,7 +1146,9 @@ std::pair<bool, int> UpnpXMLBuilder::insertTempTranscodingResource(
             }
 
 #ifdef HAVE_FFMPEG
-            auto tRes = std::make_shared<CdsResource>((tp->getType() == TranscodingType::Internal) ? ContentHandler::INT_TRANSCODE : ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
+            // Audio extracted from a video has no byte mapping to the source.
+            const bool seekableInternal = tp->getType() == TranscodingType::Internal && !tp->encoder.isAudioOnly();
+            auto tRes = std::make_shared<CdsResource>(seekableInternal ? ContentHandler::INT_TRANSCODE : ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
 #else
             auto tRes = std::make_shared<CdsResource>(ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
 #endif
@@ -1146,6 +1160,10 @@ std::pair<bool, int> UpnpXMLBuilder::insertTempTranscodingResource(
             tRes->addParameter(URL_PARAM_TRANSCODE, URL_VALUE_TRANSCODE);
 
             std::string targetMimeType = tp->getTargetMimeType();
+
+            if (itemMime == MIME_TYPE_SOUNDTRACK
+                && (tp->getType() != TranscodingType::Internal || !tp->encoder.isAudioOnly() || !startswith(targetMimeType, "audio/")))
+                continue;
 
             if (tp->isThumbnail()) {
                 tRes->setPurpose(ResourcePurpose::Thumbnail);
@@ -1216,6 +1234,14 @@ void UpnpXMLBuilder::addResources(
     bool isExternalURL = (item->isExternalItem() && !item->hasFlag(ObjectFlag::ProxyUrl));
 
     auto orderedResources = getOrderedResources(*item);
+    // A virtual soundtrack inherits the video resources. Never advertise
+    // the movie or subtitles, even if the audio profile has been disabled.
+    if (item->getMimeType() == MIME_TYPE_SOUNDTRACK) {
+        orderedResources.erase(std::remove_if(orderedResources.begin(), orderedResources.end(), [](const auto& resource) {
+            return resource->getPurpose() != ResourcePurpose::Thumbnail;
+        }),
+            orderedResources.end());
+    }
 
     // This loop we are looking for resources that contain information to populate item level info
     // Thumbnails are used to populate items AlbumArtUri

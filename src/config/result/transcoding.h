@@ -161,6 +161,8 @@ public:
     const std::string& getACodec() const { return acodec; }
     void setACodec(const std::string& acodec) { this->acodec = acodec; }
 
+    /// @brief Select the main audio stream and omit all video and subtitles.
+    bool isAudioOnly() const { return vcodec == "none"; }
     const std::string& getVCodec() const { return vcodec; }
     void setVCodec(const std::string& vcodec) { this->vcodec = vcodec; }
 

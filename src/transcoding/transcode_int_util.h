@@ -75,7 +75,7 @@ public:
         const std::shared_ptr<TranscodingProfile>& profile);
     virtual ~FilteringContext();
 
-    operator bool() { return filter_graph; };
+    operator bool() const { return filtered_frame != nullptr; }
     int encodeWriteFrame(
         AVFormatContext* formatContext,
         bool flush);
@@ -93,7 +93,8 @@ struct TranscodingSettings {
     AVRational frameRate;
     int sampleRate;
     AVSampleFormat sampleFormat;
-    int numChannels;
+    int numChannels {};
+    bool highPrecision {};
 };
 
 class StreamContext {

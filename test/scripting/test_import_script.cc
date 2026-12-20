@@ -22,9 +22,11 @@
 */
 #ifdef HAVE_JS
 
+#include "cds/cds_enums.h"
 #include "config/result/autoscan.h"
 #include "content/onlineservice/online_service.h"
 #include "content/scripting/script_property.h"
+#include "metadata/metadata_enums.h"
 
 #include "mock/common_script_mock.h"
 #include "mock/duk_helper.h"
@@ -58,6 +60,7 @@ static duk_ret_t addContainerTree(duk_context* ctx)
         { "/Audio/Composers/Composer", "49" },
         { "/Audio/Directories/home/gerbera", "491" },
         { "/Audio/Year/2018", "50" },
+        { "/Audio/Soundtracks", "51" },
         { "/Video/All Video", "60" },
         { "/Video/Directories/home/gerbera", "61" },
         { "/Photos/All Photos", "70" },
@@ -94,6 +97,8 @@ static duk_ret_t addCdsObject(duk_context* ctx)
         "metaData['upnp:conductor']",
         "metaData['upnp:orchestra']",
     };
+    if (duk_has_prop_string(ctx, 0, "objectType"))
+        keys.insert(keys.end(), { "upnpclass", "mimetype", "location" });
     addCdsObjectParams params = ScriptTestFixture::addCdsObject(ctx, keys);
     return ImportScriptTest::commonScriptMock->addCdsObject(params.objectValues, params.containerChain, params.rootPath);
 }
@@ -359,6 +364,53 @@ TEST_F(ImportScriptTest, AddsVideoItemToCdsContainerChainWithDirs)
         "/home/gerbera");
     std::vector<int> items { 60000, 61000 };
     EXPECT_EQ(fnResult, items);
+}
+
+TEST_F(ImportScriptTest, AddsSoundtrackOnlyForLocalVideoWithAudio)
+{
+    auto boxes = videoBox;
+    boxes.insert(boxes.end(), audioBox.begin(), audioBox.end());
+    addGlobalFunctions(ctx, js_global_functions, {}, boxes);
+    functionName = "importVideoWithSoundtrack";
+
+    const std::string location = "/home/gerbera/home/gerbera/concert.mp4";
+    const std::map<std::string, std::string> video {
+        { "title", "Concert" },
+        { "metaData['dc:title']", "Concert" },
+        { "metaData['upnp:artist']", "Artist" },
+        { "location", location },
+        { "upnpclass", UPNP_CLASS_VIDEO_MOVIE },
+        { "mimetype", "video/mp4" },
+    };
+    auto track = video;
+    track["upnpclass"] = UPNP_CLASS_MUSIC_TRACK;
+    track["mimetype"] = MIME_TYPE_SOUNDTRACK;
+
+    EXPECT_CALL(*commonScriptMock, getRootPath("/home/gerbera", location)).Times(5).WillRepeatedly(Return(1));
+    EXPECT_CALL(*commonScriptMock, addContainerTree(ElementsAre("Video", "All Video"))).Times(5).WillRepeatedly(Return(1));
+    EXPECT_CALL(*commonScriptMock, addCdsObject(video, "60", "/home/gerbera")).Times(5).WillRepeatedly(Return(1));
+    EXPECT_CALL(*commonScriptMock, addContainerTree(ElementsAre("Video", "Directories", "home", "gerbera"))).Times(5).WillRepeatedly(Return(1));
+    EXPECT_CALL(*commonScriptMock, addCdsObject(video, "61", "/home/gerbera")).Times(5).WillRepeatedly(Return(1));
+    EXPECT_CALL(*commonScriptMock, addContainerTree(ElementsAre("Audio", "Soundtracks"))).Times(2).WillRepeatedly(Return(1));
+    EXPECT_CALL(*commonScriptMock, addCdsObject(track, "51", "/home/gerbera")).Times(2).WillRepeatedly(Return(1));
+
+    auto importVideo = [&](const std::map<std::string, std::string>& resources, unsigned objectType = OBJECT_TYPE_ITEM) {
+        return callFunction(ctx, dukMockItem,
+            { { "title", "concert.mp4" },
+                { "objectType", fmt::to_string(objectType) },
+                { "upnpclass", UPNP_CLASS_VIDEO_MOVIE },
+                { "location", location },
+                { "mimetype", "video/mp4" } },
+            { { "dc:title", "Concert" }, { "upnp:artist", "Artist" } }, {}, resources,
+            AutoscanDirectory::ContainerTypesDefaults.at(AutoscanMediaMode::Video), "/home/gerbera");
+    };
+    const std::vector<int> withSoundtrack { 60000, 61000, 51000 };
+    const std::vector<int> videoOnly { 60000, 61000 };
+    EXPECT_EQ(importVideo({ { "R_AUDIOCODEC", "aac" } }), withSoundtrack);
+    EXPECT_EQ(importVideo({ { "R_SAMPLEFREQUENCY", "48000" }, { "R_NRAUDIOCHANNELS", "2" } }), withSoundtrack);
+    EXPECT_EQ(importVideo({}), videoOnly);
+    EXPECT_EQ(importVideo({ { "R_AUDIOCODEC", "unknown" } }), videoOnly);
+    EXPECT_EQ(importVideo({ { "R_AUDIOCODEC", "aac" } }, OBJECT_TYPE_ITEM | OBJECT_TYPE_ITEM_EXTERNAL_URL), videoOnly);
 }
 
 TEST_F(ImportScriptTest, AddsImageItemToCdsContainerChains)

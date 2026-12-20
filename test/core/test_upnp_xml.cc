@@ -30,8 +30,8 @@
 #include "config/result/transcoding.h"
 #include "context.h"
 #include "metadata/metadata_handler.h"
-#include "upnp/headers.h"
 #include "upnp/client_manager.h"
+#include "upnp/headers.h"
 #include "upnp/xml_builder.h"
 #include "util/grb_net.h"
 #include "util/string_converter.h"
@@ -439,6 +439,46 @@ TEST_F(UpnpXmlTest, RenderObjectItemWithResources)
     // assert
     std::string didlLiteXml = UpnpXMLBuilder::printXml(didlLite, "");
     EXPECT_STREQ(didlLiteXml.c_str(), expectedXml.str().c_str());
+}
+
+TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
+{
+    auto item = std::static_pointer_cast<CdsItem>(makeObjectWithRes());
+    item->setMimeType(MIME_TYPE_SOUNDTRACK);
+    item->setRefID(17);
+    item->getResource(ResourcePurpose::Content)->addAttribute(ResourceAttribute::PROTOCOLINFO, renderProtocolInfo("video/mp4"));
+    auto profiles = std::make_shared<TranscodingProfileList>();
+    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Internal, "soundtrack");
+    profile->setTargetMimeType("audio/flac");
+    profile->encoder.setVCodec("none");
+    auto filter = std::make_shared<TranscodingFilter>(MIME_TYPE_SOUNDTRACK, profile->getName());
+    filter->setTranscodingProfile(profile);
+    profiles->add(filter);
+    EXPECT_CALL(*config, getOption(ConfigVal::IMPORT_LIBOPTS_ENTRY_SEP)).WillRepeatedly(Return(" / "));
+    EXPECT_CALL(*config, getTranscodingProfileListOption(_)).WillRepeatedly(Return(profiles));
+    for (bool enabled : { true, false }) {
+        profile->setEnabled(enabled);
+        pugi::xml_document document;
+        auto root = document.append_child("DIDL-Lite");
+        subject->renderObject(item, { "*" }, std::string::npos, root);
+        auto node = root.child("item");
+        EXPECT_STREQ(node.child_value("upnp:album"), "Album");
+        EXPECT_STREQ(node.child_value("upnp:albumArtURI"), "http://server/media/object_id/17/res_id/3/ext/file.jpg");
+        EXPECT_EQ(subject->getFirstResourcePath(item).empty(), !enabled);
+        EXPECT_FALSE(node.child("sec:CaptionInfoEx"));
+        int tracks = 0;
+        for (auto res : node.children("res")) {
+            std::string protocol = res.attribute("protocolInfo").value();
+            if (protocol.find("image/jpeg") != std::string::npos)
+                continue;
+            EXPECT_NE(protocol.find("audio/flac"), std::string::npos);
+            EXPECT_NE(protocol.find("DLNA.ORG_OP=00"), std::string::npos);
+            EXPECT_STREQ(res.attribute("duration").value(), "123456");
+            EXPECT_FALSE(res.attribute("size"));
+            ++tracks;
+        }
+        EXPECT_EQ(tracks, enabled ? 1 : 0);
+    }
 }
 
 TEST_F(UpnpXmlTest, RenderObjectItemWithResourcesWithQuirks)

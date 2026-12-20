@@ -103,6 +103,29 @@ function importVideo(obj, cont, rootPath, autoscanId, containerType) {
 }
 // doc-add-video-end
 
+function importVideoWithSoundtrack(obj, cont, rootPath, autoscanId, containerType) {
+  const video = Object.create(obj);
+  const result = importVideo(video, cont, rootPath, autoscanId, containerType);
+  if (Number(obj.objectType) !== OBJECT_TYPE_ITEM || !obj.upnpclass || !obj.upnpclass.startsWith(UPNP_CLASS_VIDEO_ITEM) || !obj.res)
+    return result;
+
+  const codec = obj.res[R_AUDIOCODEC];
+  const hasAudio = codec ? codec !== 'none' && codec !== 'unknown'
+                         : obj.res[R_SAMPLEFREQUENCY] > 0 && obj.res[R_NRAUDIOCHANNELS] > 0;
+  if (!hasAudio)
+    return result;
+
+  const boxSetup = config['/import/scripting/virtual-layout/boxlayout/box'];
+  const audio = prepareChains([BK_audioRoot], boxSetup)[BK_audioRoot];
+  audio.metaData[M_CONTENT_CLASS] = [UPNP_CLASS_AUDIO_ITEM];
+  const soundtracks = { title: 'Soundtracks', objectType: OBJECT_TYPE_CONTAINER, upnpclass: UPNP_CLASS_CONTAINER };
+  const track = Object.create(video);
+  track.upnpclass = UPNP_CLASS_ITEM_MUSIC_TRACK;
+  track.mimetype = 'application/x-gerbera-soundtrack';
+  result.push(addCdsObject(track, addContainerTree([audio, soundtracks]), rootPath));
+  return result;
+}
+
 function importVideoDetail(obj, cont, rootPath, autoscanId, containerType) {
   const containerResource = cont.res;
   const boxSetup = config['/import/scripting/virtual-layout/boxlayout/box'];
