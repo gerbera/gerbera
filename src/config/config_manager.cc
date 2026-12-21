@@ -413,6 +413,8 @@ void ConfigManager::load(const fs::path& userHome, const std::string& database)
     }
 
     // read transcoding options
+    co = definition->findConfigSetup(ConfigVal::TRANSCODING_CACHE);
+    co->setDefaultValue(setOption(root, ConfigVal::SERVER_TMPDIR)->getOption());
     auto trEn = setOption(root, ConfigVal::TRANSCODING_TRANSCODING_ENABLED)->getBoolOption();
     {
         std::map<std::string, std::string> args = { { "isEnabled", trEn ? "true" : "false" } };

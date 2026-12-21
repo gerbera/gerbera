@@ -39,14 +39,15 @@ configuration, then reimport the videos. The default video layout is unchanged.
         <transcode mimetype="application/x-gerbera-soundtrack" using="soundtrack"/>
       </mimetype-profile-mappings>
       <profiles>
-        <profile name="soundtrack" enabled="yes" type="internal">
+        <profile name="soundtrack" enabled="yes" type="soundtrack">
           <mimetype>audio/flac</mimetype>
           <first-resource>yes</first-resource>
-          <encoder format="flac" acodec="flac" vcodec="none"/>
+          <encoder format="flac" acodec="flac"/>
         </profile>
       </profiles>
     </transcoding>
 
+The ``soundtrack`` profile uses Gerbera's internal FFmpeg encoder.
 Gerbera selects the first audio stream with a valid sample rate, as it does
 for the main resource during import. This profile retains the original
 channel count, including 5.1 and 7.1. Leave playback mixing to the receiver.
@@ -59,8 +60,11 @@ metadata.
 The default profile above prepares a complete FLAC file on the first HTTP
 request, including HEAD. Browsing alone never starts a conversion. A long
 concert may take several seconds to start. Compatible FLAC packets are copied
-without re-encoding. Gerbera retains up to four recently used outputs in its
-temporary directory, plus any still being prepared or read. Each request has
+without re-encoding when the channel count and sample rate are unchanged
+and no audio filter is requested. Gerbera retains up to four recently used
+outputs, plus any still being prepared or read. The cache defaults to the
+server's ``tmpdir``. To use another writable directory, set
+``<transcoding enabled="yes" cache="/path/to/cache">``. Each request has
 its own byte position. A change to the source size, modification time or
 audio settings causes Gerbera to prepare a new copy.
 
@@ -69,10 +73,10 @@ name and mapping. Each virtual track still has a single audio resource.
 
 .. code-block:: xml
 
-    <profile name="soundtrack" enabled="yes" type="internal">
+    <profile name="soundtrack" enabled="yes" type="soundtrack">
       <mimetype>audio/wav</mimetype>
       <first-resource>yes</first-resource>
-      <encoder format="wav" acodec="pcm_s24le" vcodec="none"/>
+      <encoder format="wav" acodec="pcm_s24le"/>
     </profile>
 
 WAV consumes more bandwidth. Gerbera keeps only the header and decodes

@@ -449,8 +449,7 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
     item->setRefID(17);
     item->getResource(ResourcePurpose::Content)->addAttribute(ResourceAttribute::PROTOCOLINFO, renderProtocolInfo("video/mp4"));
     auto profiles = std::make_shared<TranscodingProfileList>();
-    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Internal, "soundtrack");
-    profile->encoder.setVCodec("none");
+    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Soundtrack, "soundtrack");
     auto filter = std::make_shared<TranscodingFilter>(MIME_TYPE_SOUNDTRACK, profile->getName());
     filter->setTranscodingProfile(profile);
     profiles->add(filter);
@@ -494,6 +493,13 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
         }
         EXPECT_EQ(tracks, available ? 1 : 0);
     }
+    profile->setType(TranscodingType::Internal);
+    profile->setEnabled(true);
+    profile->setTargetMimeType("audio/wav");
+    profile->encoder.setFormat(CONTENT_TYPE_WAV);
+    profile->encoder.setVCodec("none");
+    profile->encoder.setACodec("pcm_s24le");
+    EXPECT_TRUE(subject->getFirstResourcePath(item).empty());
 }
 
 TEST_F(UpnpXmlTest, RenderObjectItemWithResourcesWithQuirks)

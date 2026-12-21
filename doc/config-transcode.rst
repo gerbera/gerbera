@@ -41,6 +41,20 @@ Transcoding Attributes
 
 This attribute defines if transcoding is enabled as a whole.
 
+.. confval:: transcoding cache
+   :type: :confval:`Path`
+   :required: false
+   :default: :confval:`tmpdir`
+..
+
+   .. code:: xml
+
+       <transcoding enabled="yes" cache="/var/cache/gerbera">
+
+Gerbera stores temporary FLAC soundtracks in this directory. The directory must exist
+and be writable by Gerbera. Relative paths are resolved against the server home directory.
+Omit this attribute to use the server's :confval:`tmpdir`.
+
 .. confval:: fetch-buffer-size
    :type: :confval:`Integer`
    :required: false
@@ -366,7 +380,7 @@ Profile Attributes
    all flags are set. This option adds these clients to get transcoding also.
 
    .. confval:: profile type
-      :type: :confval:`Enum` (``external``, ``internal``)
+      :type: :confval:`Enum` (``external``, ``internal``, ``soundtrack``)
       :required: true
    ..
 
@@ -375,8 +389,10 @@ Profile Attributes
 
          type="external"
 
-   Defines the profile type, ``external`` is supported to run scripts with transcoding logic,
-   ``internal`` is experimental and only supported if ffmpeg was enabled at built time.
+   The ``external`` type runs a transcoding script. The experimental ``internal``
+   type uses Gerbera's built-in FFmpeg encoder. The ``soundtrack`` type uses
+   the same encoder to extract the first usable audio stream from a video.
+   Both require FFmpeg at build time. See :ref:`video-soundtracks` for examples.
 
    .. confval:: profile bitrate
       :type: :confval:`Integer`
@@ -829,7 +845,7 @@ ffmpeg support.
    :type: :confval:`Section`
    :required: true
 
-Required for :confval:`profile type` = ``internal``
+Required for :confval:`profile type` = ``internal`` or ``soundtrack``
 
    .. versionadded:: 3.3.0
    .. code-block:: xml
@@ -858,9 +874,6 @@ Required for :confval:`profile type` = ``internal``
    ..
 
     Set output stream video codec. This must correspond with :confval:`profile dlna-profile`.
-    Use ``none`` to select the first usable audio stream only. Matching FLAC
-    packets are copied when no filter, channel count or sample rate is requested.
-    See :ref:`video-soundtracks` for the optional virtual music folder.
     See https://ffmpeg.org/ffmpeg-codecs.html for allowed values.
 
    .. confval:: encoder afilter

@@ -53,7 +53,7 @@ std::unique_ptr<IOHandler> TranscodeDispatcher::serveContent(
     if (profile->getType() == TranscodingType::External) {
         auto trExt = std::make_unique<TranscodeExternalHandler>(content);
         return trExt->serveContent(profile, location, obj, group, range);
-    } else if (profile->getType() == TranscodingType::Internal) {
+    } else if (profile->usesInternalTranscoding()) {
 #ifdef HAVE_FFMPEG
         auto trInt = std::make_unique<TranscodeInternalHandler>(content);
         return trInt->serveContent(profile, location, obj, group, range);

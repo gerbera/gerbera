@@ -143,6 +143,24 @@ TEST_F(ConfigManagerTest, LoadsWebUIDefaultValues)
     ASSERT_EQ(30, shared->getLongOption(ConfigVal::SERVER_UI_SESSION_TIMEOUT));
 }
 
+TEST_F(ConfigManagerTest, TranscodingCacheDefaultsToServerTmpdirUnlessOverridden)
+{
+    pugi::xml_document document;
+    ASSERT_TRUE(document.load_file(configFile.c_str()));
+    auto root = document.child("config");
+    ASSERT_TRUE(root.child("server").append_child("tmpdir").text().set("web"));
+    for (bool overrideCache : { false, true }) {
+        if (overrideCache) {
+            ASSERT_TRUE(root.child("transcoding").append_attribute("cache").set_value("js"));
+        }
+        ASSERT_TRUE(document.save_file(configFile.c_str()));
+        auto shared = std::make_shared<ConfigManager>(definition, configFile, home, confdir, prefix, false);
+        shared->load(home, "");
+        EXPECT_EQ(shared->getOption(ConfigVal::SERVER_TMPDIR), (home / "web").string());
+        EXPECT_EQ(shared->getOption(ConfigVal::TRANSCODING_CACHE), (home / (overrideCache ? "js" : "web")).string());
+    }
+}
+
 TEST_F(ConfigManagerTest, ThrowsExceptionWhenMissingConfigFileAndNoDefault)
 {
     std::ostringstream expErrMsg;
