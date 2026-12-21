@@ -2411,9 +2411,22 @@
           "editable": true
         },
         {
-          "item": "/transcoding/attribute::cache",
-          "caption": "Transcoding Cache Directory",
-          "editable": true
+          "item": "/transcoding/cache",
+          "caption": "Transcoding Cache",
+          "type": "Element",
+          "editable": true,
+          "children": [
+            {
+              "item": "/transcoding/cache/attribute::directory",
+              "caption": "Directory",
+              "editable": true
+            },
+            {
+              "item": "/transcoding/cache/attribute::entry-count",
+              "caption": "Maximum entries",
+              "editable": true
+            }
+          ]
         },
         {
           "item": "/transcoding/mimetype-profile-mappings/attribute::allow-unused",

@@ -45,6 +45,8 @@
 #include <utility>
 #include <vector>
 
+#define TRANSCODING_TYPE_SOUNDTRACK "soundtrack"
+
 enum class TranscodingType {
     None,
     External,
@@ -241,9 +243,9 @@ public:
             return false;
         const auto& codec = encoder.getACodec();
         if (encoder.getFormat() == CONTENT_TYPE_FLAC)
-            return tm == "audio/flac" && codec == "flac";
-        return encoder.getFormat() == CONTENT_TYPE_WAV && tm == "audio/wav"
-            && (codec == "pcm_s16le" || codec == "pcm_s24le")
+            return tm == MIMETYPE_FLAC && codec == CONTENT_TYPE_FLAC;
+        return encoder.getFormat() == CONTENT_TYPE_WAV && tm == MIMETYPE_WAV
+            && (codec == AUDIO_CODEC_PCM_S16LE || codec == AUDIO_CODEC_PCM_S24LE)
             && encoder.getAFilter().empty() && encoder.getMuxOpts().empty();
     }
 

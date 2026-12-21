@@ -1431,11 +1431,16 @@
     <xs:element name="transcoding">
         <xs:complexType>
             <xs:all>
+                <xs:element name="cache" minOccurs="0">
+                    <xs:complexType>
+                        <xs:attribute name="directory" type="xs:string"/>
+                        <xs:attribute name="entry-count" type="xs:positiveInteger" default="4"/>
+                    </xs:complexType>
+                </xs:element>
                 <xs:element ref="mimetype-profile-mappings" minOccurs="0"/>
                 <xs:element ref="profiles" minOccurs="0"/>
             </xs:all>
             <xs:attribute name="enabled" type="boolean" default="yes"/>
-            <xs:attribute name="cache" type="xs:string"/>
             <xs:attribute name="fetch-buffer-size" type="xs:positiveInteger" default="262144"/>
             <xs:attribute name="fetch-buffer-fill-size" type="xs:nonNegativeInteger" default="0"/>
             <xs:attribute name="fetch-buffer-timeout" type="xs:positiveInteger" default="2"/>

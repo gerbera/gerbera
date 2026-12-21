@@ -31,6 +31,10 @@
 #include <map>
 #include <string>
 
+#define HTTP_ETAG_FORMAT "\"{}\""
+#define HTTP_HEADER_ETAG "ETag"
+#define HTTP_HEADER_REPR_DIGEST "Repr-Digest"
+
 /// @brief Utility class for HTTP headers in UPnP requests
 class Headers {
 public:

@@ -28,6 +28,7 @@
 
 #include "util/grb_fs.h"
 
+#include <cstddef>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -46,7 +47,8 @@ public:
     std::unique_ptr<SoundtrackReader> prepare(
         const std::shared_ptr<CdsObject>& obj,
         const std::shared_ptr<TranscodingProfile>& profile,
-        const fs::path& tmpDir);
+        const fs::path& tmpDir,
+        std::size_t entryCount);
 
 private:
     std::mutex mutex;

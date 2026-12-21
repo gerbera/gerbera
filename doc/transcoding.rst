@@ -61,10 +61,11 @@ The default profile above prepares a complete FLAC file on the first HTTP
 request, including HEAD. Browsing alone never starts a conversion. A long
 concert may take several seconds to start. Compatible FLAC packets are copied
 without re-encoding when the channel count and sample rate are unchanged
-and no audio filter is requested. Gerbera retains up to four recently used
-outputs, plus any still being prepared or read. The cache defaults to the
-server's ``tmpdir``. To use another writable directory, set
-``<transcoding enabled="yes" cache="/path/to/cache">``. Each request has
+and no audio filter is requested. By default Gerbera retains the four most
+recent outputs, plus any still being prepared or read. To change the directory
+or the number of entries, add ``<cache directory="/path/to/cache" entry-count="8"/>``
+inside ``<transcoding>``. The directory defaults to the server's ``tmpdir``.
+Each request has
 its own byte position. A change to the source size, modification time or
 audio settings causes Gerbera to prepare a new copy.
 

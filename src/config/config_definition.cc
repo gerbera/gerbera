@@ -921,7 +921,7 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getImportOptions()
         { "application/ogg", CONTENT_TYPE_OGG },
         { "audio/L16", CONTENT_TYPE_PCM },
         { "audio/aiff", CONTENT_TYPE_AIFF },
-        { "audio/flac", CONTENT_TYPE_FLAC },
+        { MIMETYPE_FLAC, CONTENT_TYPE_FLAC },
         { "audio/mp4", CONTENT_TYPE_MP4 },
         { "audio/mpeg", CONTENT_TYPE_MP3 },
         { "audio/ogg", CONTENT_TYPE_OGG },
@@ -942,7 +942,7 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getImportOptions()
         { "image/heic", CONTENT_TYPE_HEIC },
         { "image/heif", CONTENT_TYPE_HEIF },
         { "video/mkv", CONTENT_TYPE_MKV },
-        { "video/mp4", CONTENT_TYPE_MP4 },
+        { MIMETYPE_VIDEO_MP4, CONTENT_TYPE_MP4 },
         { "video/mpeg", CONTENT_TYPE_MPEG },
         { "video/quicktime", CONTENT_TYPE_MOV },
         { "video/webm", CONTENT_TYPE_MKV },
@@ -1021,7 +1021,7 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getImportOptions()
         { "mkv", "video/x-matroska" },
         { "mov", "video/quicktime" },
         { "mp3", "audio/mpeg" },
-        { "mp4", "video/mp4" },
+        { "mp4", MIMETYPE_VIDEO_MP4 },
         { "mts", "video/mp2t" }, // LibMagic fails to identify MPEG2 Transport Streams
         { "oga", "audio/ogg" },
         { "ogg", "audio/ogg" },
@@ -1957,7 +1957,10 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getTranscodingOption
             "/transcoding/attribute::enabled", "config-transcode.html#confval-transcoding-enabled",
             NO),
         std::make_shared<ConfigPathSetup>(ConfigVal::TRANSCODING_CACHE,
-            "/transcoding/attribute::cache", "config-transcode.html#confval-transcoding-cache"),
+            "/transcoding/cache/attribute::directory", "config-transcode.html#confval-transcoding-cache-directory"),
+        std::make_shared<ConfigUIntSetup>(ConfigVal::TRANSCODING_CACHE_ENTRY_COUNT,
+            "/transcoding/cache/attribute::entry-count", "config-transcode.html#confval-transcoding-cache-entry-count",
+            4, 1, ConfigIntSetup::CheckMinValue),
 
 #ifdef HAVE_CURL
         std::make_shared<ConfigIntSetup>(ConfigVal::EXTERNAL_TRANSCODING_CURL_BUFFER_SIZE,
@@ -2014,7 +2017,7 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getTranscodingOption
                     { "external", TranscodingType::External },
 #ifdef HAVE_FFMPEG
                     { "internal", TranscodingType::Internal },
-                    { "soundtrack", TranscodingType::Soundtrack },
+                    { TRANSCODING_TYPE_SOUNDTRACK, TranscodingType::Soundtrack },
 #endif
                     /* for the future...{"remote", TranscodingType::Remote}*/ })),
         std::make_shared<ConfigEnumSetup<AviFourccListmode>>(ConfigVal::A_TRANSCODING_PROFILES_PROFLE_AVI4CC_MODE,

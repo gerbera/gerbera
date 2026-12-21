@@ -37,6 +37,9 @@
 #include <utility>
 #include <vector>
 
+#define CACHE_TEST_TMPDIR "web"
+#define CACHE_TEST_DIRECTORY "js"
+
 class ConfigManagerTest : public ::testing::Test {
 
 public:
@@ -148,16 +151,19 @@ TEST_F(ConfigManagerTest, TranscodingCacheDefaultsToServerTmpdirUnlessOverridden
     pugi::xml_document document;
     ASSERT_TRUE(document.load_file(configFile.c_str()));
     auto root = document.child("config");
-    ASSERT_TRUE(root.child("server").append_child("tmpdir").text().set("web"));
+    ASSERT_TRUE(root.child("server").append_child("tmpdir").text().set(CACHE_TEST_TMPDIR));
     for (bool overrideCache : { false, true }) {
         if (overrideCache) {
-            ASSERT_TRUE(root.child("transcoding").append_attribute("cache").set_value("js"));
+            auto cache = root.child("transcoding").append_child("cache");
+            ASSERT_TRUE(cache.append_attribute("directory").set_value(CACHE_TEST_DIRECTORY));
+            ASSERT_TRUE(cache.append_attribute("entry-count").set_value(2));
         }
         ASSERT_TRUE(document.save_file(configFile.c_str()));
         auto shared = std::make_shared<ConfigManager>(definition, configFile, home, confdir, prefix, false);
         shared->load(home, "");
-        EXPECT_EQ(shared->getOption(ConfigVal::SERVER_TMPDIR), (home / "web").string());
-        EXPECT_EQ(shared->getOption(ConfigVal::TRANSCODING_CACHE), (home / (overrideCache ? "js" : "web")).string());
+        EXPECT_EQ(shared->getOption(ConfigVal::SERVER_TMPDIR), (home / CACHE_TEST_TMPDIR).string());
+        EXPECT_EQ(shared->getOption(ConfigVal::TRANSCODING_CACHE), (home / (overrideCache ? CACHE_TEST_DIRECTORY : CACHE_TEST_TMPDIR)).string());
+        EXPECT_EQ(shared->getUIntOption(ConfigVal::TRANSCODING_CACHE_ENTRY_COUNT), overrideCache ? 2U : 4U);
     }
 }
 

@@ -137,7 +137,7 @@ void IOHandler::addDigestHeaders(Headers& headers, off_t length)
         log_warning("Could not hash the complete representation for Repr-Digest");
         return;
     }
-    headers.addHeader("Repr-Digest", fmt::format("sha-256=:{}:", value));
-    headers.addHeader("ETag", fmt::format("\"{}\"", value));
+    headers.addHeader(HTTP_HEADER_REPR_DIGEST, fmt::format("sha-256=:{}:", value));
+    headers.addHeader(HTTP_HEADER_ETAG, fmt::format(HTTP_ETAG_FORMAT, value));
 }
 #endif

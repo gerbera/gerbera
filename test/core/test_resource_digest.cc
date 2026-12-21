@@ -105,13 +105,13 @@ TEST(ResourceDigestTest, NegotiatesEachRequestedRepresentationIndependently)
         const auto response = Headers(info.get()).getHeaders();
 #endif
         if (expected.empty()) {
-            EXPECT_EQ(response.count("Repr-Digest"), 0u);
-            EXPECT_EQ(response.count("ETag"), 0u);
+            EXPECT_EQ(response.count(HTTP_HEADER_REPR_DIGEST), 0u);
+            EXPECT_EQ(response.count(HTTP_HEADER_ETAG), 0u);
         } else {
-            ASSERT_EQ(response.count("Repr-Digest"), 1u);
-            EXPECT_EQ(response.at("Repr-Digest"), "sha-256=:" + expected + ":");
-            ASSERT_EQ(response.count("ETag"), 1u);
-            EXPECT_EQ(response.at("ETag"), "\"" + expected + "\"");
+            ASSERT_EQ(response.count(HTTP_HEADER_REPR_DIGEST), 1u);
+            EXPECT_EQ(response.at(HTTP_HEADER_REPR_DIGEST), "sha-256=:" + expected + ":");
+            ASSERT_EQ(response.count(HTTP_HEADER_ETAG), 1u);
+            EXPECT_EQ(response.at(HTTP_HEADER_ETAG), "\"" + expected + "\"");
         }
     };
 

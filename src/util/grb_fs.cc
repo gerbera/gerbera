@@ -478,7 +478,7 @@ std::string getAVIFourCC(const fs::path& aviFilename)
 
     buffer[FCC_OFFSET + 5] = '\0';
 
-    if (std::strncmp(buffer, "RIFF", 4) != 0) {
+    if (std::strncmp(buffer, RIFF_MAGIC, 4) != 0) {
         return {};
     }
 

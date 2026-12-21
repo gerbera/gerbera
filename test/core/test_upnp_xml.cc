@@ -447,21 +447,21 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
     auto item = std::static_pointer_cast<CdsItem>(makeObjectWithRes());
     item->setMimeType(MIME_TYPE_SOUNDTRACK);
     item->setRefID(17);
-    item->getResource(ResourcePurpose::Content)->addAttribute(ResourceAttribute::PROTOCOLINFO, renderProtocolInfo("video/mp4"));
+    item->getResource(ResourcePurpose::Content)->addAttribute(ResourceAttribute::PROTOCOLINFO, renderProtocolInfo(MIMETYPE_VIDEO_MP4));
     auto profiles = std::make_shared<TranscodingProfileList>();
-    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Soundtrack, "soundtrack");
+    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Soundtrack, TRANSCODING_TYPE_SOUNDTRACK);
     auto filter = std::make_shared<TranscodingFilter>(MIME_TYPE_SOUNDTRACK, profile->getName());
     filter->setTranscodingProfile(profile);
     profiles->add(filter);
     EXPECT_CALL(*config, getOption(ConfigVal::IMPORT_LIBOPTS_ENTRY_SEP)).WillRepeatedly(Return(" / "));
     EXPECT_CALL(*config, getTranscodingProfileListOption(_)).WillRepeatedly(Return(profiles));
     for (const auto& [format, codec, mime, enabled, valid] : {
-             std::make_tuple("adts", "aac", "audio/aac", true, false),
-             std::make_tuple("flac", "flac", "audio/flac", true, true),
-             std::make_tuple("wav", "pcm_s24le", "audio/wav", true, true),
-             std::make_tuple("wav", "pcm_s16le", "audio/wav", false, true),
-             std::make_tuple("flac", "flac", "audio/flac", false, true),
-             std::make_tuple("wav", "flac", "audio/wav", true, false),
+             std::make_tuple("adts", AUDIO_CODEC_AAC, "audio/aac", true, false),
+             std::make_tuple(CONTENT_TYPE_FLAC, CONTENT_TYPE_FLAC, MIMETYPE_FLAC, true, true),
+             std::make_tuple(CONTENT_TYPE_WAV, AUDIO_CODEC_PCM_S24LE, MIMETYPE_WAV, true, true),
+             std::make_tuple(CONTENT_TYPE_WAV, AUDIO_CODEC_PCM_S16LE, MIMETYPE_WAV, false, true),
+             std::make_tuple(CONTENT_TYPE_FLAC, CONTENT_TYPE_FLAC, MIMETYPE_FLAC, false, true),
+             std::make_tuple(CONTENT_TYPE_WAV, CONTENT_TYPE_FLAC, MIMETYPE_WAV, true, false),
          }) {
         profile->setEnabled(enabled);
         profile->setTargetMimeType(mime);
@@ -495,10 +495,10 @@ TEST_F(UpnpXmlTest, SoundtrackKeepsMetadataAndArtworkWithoutTheOriginalMovie)
     }
     profile->setType(TranscodingType::Internal);
     profile->setEnabled(true);
-    profile->setTargetMimeType("audio/wav");
+    profile->setTargetMimeType(MIMETYPE_WAV);
     profile->encoder.setFormat(CONTENT_TYPE_WAV);
     profile->encoder.setVCodec("none");
-    profile->encoder.setACodec("pcm_s24le");
+    profile->encoder.setACodec(AUDIO_CODEC_PCM_S24LE);
     EXPECT_TRUE(subject->getFirstResourcePath(item).empty());
 }
 

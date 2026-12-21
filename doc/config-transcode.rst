@@ -41,7 +41,7 @@ Transcoding Attributes
 
 This attribute defines if transcoding is enabled as a whole.
 
-.. confval:: transcoding cache
+.. confval:: transcoding cache directory
    :type: :confval:`Path`
    :required: false
    :default: :confval:`tmpdir`
@@ -49,11 +49,22 @@ This attribute defines if transcoding is enabled as a whole.
 
    .. code:: xml
 
-       <transcoding enabled="yes" cache="/var/cache/gerbera">
+       <transcoding enabled="yes">
+           <cache directory="/var/cache/gerbera" entry-count="4"/>
+       </transcoding>
 
 Gerbera stores temporary FLAC soundtracks in this directory. The directory must exist
 and be writable by Gerbera. Relative paths are resolved against the server home directory.
 Omit this attribute to use the server's :confval:`tmpdir`.
+
+.. confval:: transcoding cache entry-count
+   :type: :confval:`Integer`
+   :required: false
+   :default: ``4``
+..
+
+Set this positive number to control how many recently used FLAC files or WAV headers
+Gerbera retains. Active readers can finish using a file even after it leaves the cache.
 
 .. confval:: fetch-buffer-size
    :type: :confval:`Integer`

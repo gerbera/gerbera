@@ -111,17 +111,17 @@ TEST(FfmpegSoundtrackTest, ServesIndependentRangesFromPreparedFlacAndOnDemandWav
 {
     auto item = std::make_shared<CdsItem>(CdsEntryType::File);
     item->setMimeType(MIME_TYPE_SOUNDTRACK);
-    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Soundtrack, "soundtrack");
+    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Soundtrack, TRANSCODING_TYPE_SOUNDTRACK);
     SoundtrackCache cache;
-    auto prepare = [&] { return cache.prepare(item, profile, fs::temp_directory_path()); };
+    auto prepare = [&] { return cache.prepare(item, profile, fs::temp_directory_path(), 1); };
     std::string lastTag;
-    for (const std::string codec : { "flac", "pcm_s24le", "pcm_s16le" }) {
+    for (const std::string codec : { CONTENT_TYPE_FLAC, AUDIO_CODEC_PCM_S24LE, AUDIO_CODEC_PCM_S16LE }) {
         SCOPED_TRACE(codec);
-        const bool wav = codec != "flac";
+        const bool wav = codec != CONTENT_TYPE_FLAC;
         profile->encoder.setFormat(wav ? CONTENT_TYPE_WAV : CONTENT_TYPE_FLAC);
         profile->encoder.setACodec(codec);
-        profile->setTargetMimeType(wav ? "audio/wav" : "audio/flac");
-        profile->setNumChannels(codec == "pcm_s16le" ? 1 : SOURCE);
+        profile->setTargetMimeType(wav ? MIMETYPE_WAV : MIMETYPE_FLAC);
+        profile->setNumChannels(codec == AUDIO_CODEC_PCM_S16LE ? 1 : SOURCE);
         ASSERT_TRUE(profile->isSeekableSoundtrack());
         item->setLocation(fs::absolute("fixtures/embedded-subtitles.mkv"), CdsEntryType::File);
         EXPECT_THROW(prepare(), std::runtime_error);
@@ -129,36 +129,46 @@ TEST(FfmpegSoundtrackTest, ServesIndependentRangesFromPreparedFlacAndOnDemandWav
         auto reader = prepare();
         Headers headers;
         reader->addHeaders(headers, true);
-        auto tag = headers.getHeader("ETag");
+        auto tag = headers.getHeader(HTTP_HEADER_ETAG);
         ASSERT_FALSE(tag.empty());
         EXPECT_NE(tag, lastTag);
         lastTag = tag;
 #ifdef HAVE_RESOURCE_DIGEST
-        EXPECT_EQ(headers.hasHeader("Repr-Digest"), !wav);
+        EXPECT_EQ(headers.hasHeader(HTTP_HEADER_REPR_DIGEST), !wav);
 #endif
         auto other = prepare();
         Headers repeated;
         other->addHeaders(repeated, false);
-        EXPECT_EQ(repeated.getHeader("ETag"), tag);
+        EXPECT_EQ(repeated.getHeader(HTTP_HEADER_ETAG), tag);
         const auto bytes = readAll(std::move(other));
         ASSERT_GT(bytes.size(), 256U);
         std::size_t data = 0;
         if (wav) {
-            EXPECT_EQ(bytes.substr(0, 4), "RIFF");
+            EXPECT_EQ(bytes.substr(0, 4), RIFF_MAGIC);
             EXPECT_EQ(AV_RL32(bytes.data() + 4), bytes.size() - 8);
             EXPECT_EQ(bytes.substr(8, 4), "WAVE");
             if (profile->getNumChannels() != SOURCE) {
                 EXPECT_EQ(AV_RL16(bytes.data() + 22), profile->getNumChannels());
             }
-            EXPECT_EQ(AV_RL16(bytes.data() + 34), codec == "pcm_s24le" ? 24 : 16);
-            data = bytes.find("data");
+            EXPECT_EQ(AV_RL16(bytes.data() + 34), codec == AUDIO_CODEC_PCM_S24LE ? 24 : 16);
+            data = bytes.find(RIFF_DATA_CHUNK);
             ASSERT_NE(data, std::string::npos);
             ASSERT_LT(data + 137, bytes.size());
             EXPECT_EQ(AV_RL32(bytes.data() + data + 4), bytes.size() - data - 8);
         } else {
             EXPECT_EQ(bytes.substr(0, 4), "fLaC");
         }
-        cache.clear(); // The outstanding reader must survive eviction.
+        // A second encoding displaces the first in a one-entry cache.
+        // The outstanding reader must retain its file through eviction.
+        if (!wav) {
+            profile->setNumChannels(1);
+            prepare();
+            profile->setNumChannels(SOURCE);
+            Headers regenerated;
+            prepare()->addHeaders(regenerated, false);
+            EXPECT_NE(regenerated.getHeader(HTTP_HEADER_ETAG), tag);
+        }
+        cache.clear();
         ASSERT_EQ(reader->getSize(), static_cast<off_t>(bytes.size()));
         reader->open(UPNP_READ);
         std::array<std::byte, 128> buffer {};
