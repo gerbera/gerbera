@@ -21,24 +21,24 @@ autolabeler:
 categories:
   - title: '🌼 Features'
     when:
-      label:
+      labels:
         - 'feature'
         - 'enhancement'
   - title: '🐞 Bug Fixes'
     when:
-      label:
+      labels:
         - 'fix'
         - 'bugfix'
         - 'bug'
   - title: '📚 Dependencies'
     when:
-      label:
+      labels:
         - 'update'
         - 'library'
         - 'dependencies'
   - type: 'pre-exclude'
     when:
-      label:
+      labels:
         - 'ignore'
         - 'release'
 pr-template: ' * $CHANGE_TITLE (#$CHANGE_REFERENCE), thanks @$CHANGE_AUTHOR'
