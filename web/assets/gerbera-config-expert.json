@@ -2411,6 +2411,11 @@
           "editable": true
         },
         {
+          "item": "/transcoding/attribute::cache",
+          "caption": "Transcoding Cache Directory",
+          "editable": true
+        },
+        {
           "item": "/transcoding/mimetype-profile-mappings/attribute::allow-unused",
           "caption": "Allow unused mimetypes",
           "editable": true

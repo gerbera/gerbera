@@ -30,19 +30,23 @@
 #include "cds/cds_objects.h"
 #include "config/result/transcoding.h"
 #include "exceptions.h"
+#include "metadata/metadata_enums.h"
 #include "transcoding/soundtrack_reader.h"
+#include "util/grb_fs.h"
 #include "util/tools.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 
 // A changed source or audio profile must never reuse the previous byte map.
 static auto soundtrackKey(const fs::path& path, const std::shared_ptr<TranscodingProfile>& profile)
 {
-    return std::make_tuple(path, fs::last_write_time(path), fs::file_size(path),
+    const fs::directory_entry source(path);
+    return std::make_tuple(path, source.last_write_time(), getFileSize(source),
         profile->encoder.getFormat(), profile->encoder.getACodec(), profile->getSampleFreq(), profile->getNumChannels(), profile->encoder.getAFilter(), profile->encoder.getMuxOpts());
 }
 
@@ -69,7 +73,7 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
     const std::shared_ptr<TranscodingProfile>& profile,
     const fs::path& tmpDir)
 {
-    if (!profile->isSoundtrackProfile())
+    if (!profile->isSeekableSoundtrack())
         throw_std_runtime_error("Invalid profile for soundtrack {}", obj->getID());
     auto key = soundtrackKey(obj->getLocation(), profile);
     std::shared_ptr<SoundtrackEntry> entry;
@@ -90,7 +94,7 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
     if (!entry->file) {
         auto file = std::make_shared<SoundtrackFile>();
         TranscodeInternalIOHandler encoder(obj->getLocation(), tmpDir, profile, obj);
-        if (profile->encoder.getFormat() == "wav") {
+        if (profile->encoder.getFormat() == CONTENT_TYPE_WAV) {
             auto& header = file->header;
             header = encoder.openWav();
             file->size = static_cast<off_t>(header.bytes.size()) + header.dataSize + (header.dataSize & 1);
@@ -101,7 +105,7 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
             file->path = fs::path(dir) / "audio.flac";
             if (encoder.run(file->path) != 0)
                 throw_std_runtime_error("Could not prepare soundtrack for {}", obj->getLocation().string());
-            file->size = fs::file_size(file->path);
+            file->size = getFileSize(fs::directory_entry(file->path));
         }
         if (!file->size || soundtrackKey(obj->getLocation(), profile) != key)
             throw_std_runtime_error("Empty or changed soundtrack for {}", obj->getLocation().string());
@@ -111,11 +115,13 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
     auto file = entry->file;
     prepareLock.unlock();
     if (!file->path.empty()) {
-        std::error_code ec;
-        if (fs::file_size(file->path, ec) != static_cast<std::uintmax_t>(file->size)) {
+        try {
+            if (getFileSize(fs::directory_entry(file->path)) != static_cast<std::uintmax_t>(file->size))
+                throw_std_runtime_error("Temporary soundtrack changed for {}", obj->getLocation().string());
+        } catch (const std::runtime_error&) {
             std::lock_guard<std::mutex> lock(mutex);
             recent.remove(entry);
-            throw_std_runtime_error("Temporary soundtrack changed for {}", obj->getLocation().string());
+            throw;
         }
     }
     {

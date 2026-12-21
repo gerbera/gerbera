@@ -81,7 +81,7 @@ FilteringContext::FilteringContext(
     : decContext(dec_ctx)
     , encContext(enc_ctx)
     , streamNumber(stream_index)
-    , flacBlocks(profile->encoder.isAudioOnly() && enc_ctx->codec_id == AV_CODEC_ID_FLAC && enc_ctx->frame_size > 0)
+    , flacBlocks(profile->isSoundtrack() && enc_ctx->codec_id == AV_CODEC_ID_FLAC && enc_ctx->frame_size > 0)
 {
     int ret = 0;
 
@@ -546,10 +546,10 @@ StreamContext::StreamContext(
     // STEP 6: Override with profile settings if set
     if (profile->getSampleFreq() != SOURCE)
         settings.sampleRate = profile->getSampleFreq(); // fix with bits_per_sample
-    if (profile->encoder.isAudioOnly()) {
+    if (profile->getNumChannels() != SOURCE)
         settings.numChannels = profile->getNumChannels();
+    if (profile->isSoundtrack())
         settings.highPrecision = av_get_bytes_per_sample(dec_ctx->sample_fmt) > 2;
-    }
     if (profile->encoder.getWidth() != SOURCE)
         settings.width = profile->encoder.getWidth();
     if (profile->encoder.getHeight() != SOURCE)

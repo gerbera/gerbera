@@ -49,7 +49,8 @@ enum class TranscodingType {
     None,
     External,
     Internal,
-    Remote
+    Remote,
+    Soundtrack
 };
 
 enum class AviFourccListmode {
@@ -161,8 +162,6 @@ public:
     const std::string& getACodec() const { return acodec; }
     void setACodec(const std::string& acodec) { this->acodec = acodec; }
 
-    /// @brief Select the main audio stream and omit all video and subtitles.
-    bool isAudioOnly() const { return vcodec == "none"; }
     const std::string& getVCodec() const { return vcodec; }
     void setVCodec(const std::string& vcodec) { this->vcodec = vcodec; }
 
@@ -191,6 +190,12 @@ public:
 
     /// @brief returns the transcoding type.
     TranscodingType getType() const { return trType; }
+
+    /// @brief Select only the first usable audio stream.
+    bool isSoundtrack() const { return trType == TranscodingType::Soundtrack; }
+
+    /// @brief Both profile types use the built-in FFmpeg encoder.
+    bool usesInternalTranscoding() const { return trType == TranscodingType::Internal || isSoundtrack(); }
 
     /// @brief set type of the transcoding profile
     void setType(TranscodingType type) { this->trType = type; }
@@ -230,14 +235,14 @@ public:
     off_t getSeekSize(const std::string& duration) const;
 
     /// @brief Only complete FLAC files and fixed-width PCM support soundtrack byte ranges.
-    bool isSoundtrackProfile() const
+    bool isSeekableSoundtrack() const
     {
-        if (!isEnabled() || isThumbnail() || trType != TranscodingType::Internal || !encoder.isAudioOnly())
+        if (!isSoundtrack() || !isEnabled() || isThumbnail())
             return false;
         const auto& codec = encoder.getACodec();
-        if (encoder.getFormat() == "flac")
+        if (encoder.getFormat() == CONTENT_TYPE_FLAC)
             return tm == "audio/flac" && codec == "flac";
-        return encoder.getFormat() == "wav" && tm == "audio/wav"
+        return encoder.getFormat() == CONTENT_TYPE_WAV && tm == "audio/wav"
             && (codec == "pcm_s16le" || codec == "pcm_s24le")
             && encoder.getAFilter().empty() && encoder.getMuxOpts().empty();
     }

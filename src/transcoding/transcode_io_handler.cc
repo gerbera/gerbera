@@ -56,6 +56,7 @@
 
 #include "config/result/transcoding.h"
 #include "exceptions.h"
+#include "metadata/metadata_enums.h"
 #include "transcoding/transcode_int_util.h"
 #include "upnp/compat.h"
 #include "util/logger.h"
@@ -123,7 +124,7 @@ void TranscodeInternalIOHandler::open(UpnpOpenFileMode_t mode)
 
 WavHeader TranscodeInternalIOHandler::openWav(off_t startSample)
 {
-    if (!profile->isSoundtrackProfile() || profile->encoder.getFormat() != "wav" || startSample < 0 || offset != 0)
+    if (!profile->isSeekableSoundtrack() || profile->encoder.getFormat() != CONTENT_TYPE_WAV || startSample < 0 || offset != 0)
         throw_std_runtime_error("Invalid WAV request");
     // A non-seekable WAV muxer leaves both lengths unknown. Keep its header
     // (including the speaker mask) and supply the sizes without reading PCM.
@@ -290,14 +291,14 @@ int TranscodeInternalIOHandler::open_input_file()
     // main resource. Never open a video decoder for an audio-only profile.
     for (std::size_t streamNumber = 0; streamNumber < inFormatContext->nb_streams; streamNumber++) {
         auto stream = inFormatContext->streams[streamNumber];
-        if (profile->encoder.isAudioOnly()) {
+        if (profile->isSoundtrack()) {
             auto params = as_codecpar(stream);
             if (audioStream || params->codec_type != AVMEDIA_TYPE_AUDIO || params->sample_rate <= 0) {
                 stream->discard = AVDISCARD_ALL;
                 continue;
             }
             audioStream = streamNumber;
-            if (profile->encoder.getFormat() == "flac" && params->codec_id == AV_CODEC_ID_FLAC
+            if (profile->encoder.getFormat() == CONTENT_TYPE_FLAC && params->codec_id == AV_CODEC_ID_FLAC
                 && profile->encoder.getACodec() == "flac" && profile->encoder.getAFilter().empty()
                 && profile->getSampleFreq() == SOURCE && profile->getNumChannels() == SOURCE)
                 continue; // Remux compatible FLAC packets without decoding or encoding.
@@ -310,7 +311,7 @@ int TranscodeInternalIOHandler::open_input_file()
         streamCtx.emplace(streamNumber, std::move(sCtx));
     }
 
-    if (profile->encoder.isAudioOnly() && !audioStream)
+    if (profile->isSoundtrack() && !audioStream)
         return AVERROR_STREAM_NOT_FOUND;
 
     av_dump_format(inFormatContext, 0, file.getPath().c_str(), 0);

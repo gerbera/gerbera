@@ -812,7 +812,7 @@ std::string UpnpXMLBuilder::renderResourceURL(
         auto mimeType = getMimeType(res, mimeMappings);
         auto contentType = getValueOrDefault(ctMappings, mimeType);
         if (contentType.empty() && purpose == ResourcePurpose::Transcode && mimeType == "audio/wav")
-            contentType = "wav";
+            contentType = CONTENT_TYPE_WAV;
         // SRT content gets a .srt URL, not .sub
         if (contentType.empty() && purpose == ResourcePurpose::Subtitle)
             contentType = getValueOrDefault(ctMappings, MIME_TYPE_SRT_SUBTITLE, mimeType == MIME_TYPE_SRT_SUBTITLE ? "srt" : "sub");
@@ -1095,21 +1095,17 @@ std::pair<bool, int> UpnpXMLBuilder::insertTempTranscodingResource(
             }
 
             auto tp = filter->getTranscodingProfile();
-            // check for transcoding profile
-            if (!tp)
+            if (!tp || !tp->isEnabled())
                 continue;
 
-            // check for transcoding profile
             if (itemMime == MIME_TYPE_SOUNDTRACK) {
 #ifdef HAVE_FFMPEG
-                if (!tp->isSoundtrackProfile())
+                if (!tp->isSeekableSoundtrack())
                     continue;
 #else
                 continue;
 #endif
             }
-            if (!tp->isEnabled())
-                continue;
 
             // check for no client flags and filter if no match
             if (quirks && tp->getClientFlags() == QUIRK_FLAG_NONE && tp->matchesWithOut() && !quirks->hasFlag(~QUIRK_FLAG_NONE, true)) {
@@ -1156,8 +1152,8 @@ std::pair<bool, int> UpnpXMLBuilder::insertTempTranscodingResource(
             }
 
 #ifdef HAVE_FFMPEG
-            const bool seekableInternal = tp->getType() == TranscodingType::Internal
-                && (!tp->encoder.isAudioOnly() || itemMime == MIME_TYPE_SOUNDTRACK);
+            const bool seekableInternal = tp->usesInternalTranscoding()
+                && (!tp->isSoundtrack() || itemMime == MIME_TYPE_SOUNDTRACK);
             auto tRes = std::make_shared<CdsResource>(seekableInternal ? ContentHandler::INT_TRANSCODE : ContentHandler::TRANSCODE, ResourcePurpose::Transcode);
 #else
             auto tRes = std::make_shared<CdsResource>(ContentHandler::TRANSCODE, ResourcePurpose::Transcode);

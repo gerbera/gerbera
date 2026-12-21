@@ -1956,6 +1956,8 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getTranscodingOption
         std::make_shared<ConfigBoolSetup>(ConfigVal::TRANSCODING_TRANSCODING_ENABLED,
             "/transcoding/attribute::enabled", "config-transcode.html#confval-transcoding-enabled",
             NO),
+        std::make_shared<ConfigPathSetup>(ConfigVal::TRANSCODING_CACHE,
+            "/transcoding/attribute::cache", "config-transcode.html#confval-transcoding-cache"),
 
 #ifdef HAVE_CURL
         std::make_shared<ConfigIntSetup>(ConfigVal::EXTERNAL_TRANSCODING_CURL_BUFFER_SIZE,
@@ -2012,6 +2014,7 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getTranscodingOption
                     { "external", TranscodingType::External },
 #ifdef HAVE_FFMPEG
                     { "internal", TranscodingType::Internal },
+                    { "soundtrack", TranscodingType::Soundtrack },
 #endif
                     /* for the future...{"remote", TranscodingType::Remote}*/ })),
         std::make_shared<ConfigEnumSetup<AviFourccListmode>>(ConfigVal::A_TRANSCODING_PROFILES_PROFLE_AVI4CC_MODE,

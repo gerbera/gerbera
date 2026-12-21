@@ -1435,6 +1435,7 @@
                 <xs:element ref="profiles" minOccurs="0"/>
             </xs:all>
             <xs:attribute name="enabled" type="boolean" default="yes"/>
+            <xs:attribute name="cache" type="xs:string"/>
             <xs:attribute name="fetch-buffer-size" type="xs:positiveInteger" default="262144"/>
             <xs:attribute name="fetch-buffer-fill-size" type="xs:nonNegativeInteger" default="0"/>
             <xs:attribute name="fetch-buffer-timeout" type="xs:positiveInteger" default="2"/>
@@ -1503,6 +1504,7 @@
                     <xs:restriction base="xs:string">
                         <xs:enumeration value="external"/>
                         <xs:enumeration value="internal"/>
+                        <xs:enumeration value="soundtrack"/>
                     </xs:restriction>
                 </xs:simpleType>
             </xs:attribute>

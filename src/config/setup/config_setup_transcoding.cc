@@ -232,7 +232,7 @@ bool ConfigTranscodingSetup::createOptionFromNode(
             prof->buffer.setOptions(buffer, chunk, fill);
             prof->buffer.setTimeout(std::chrono::seconds(definition->findConfigSetup<ConfigTimeSetup>(ConfigVal::A_TRANSCODING_PROFILES_PROFLE_BUFFER_TIMEOUT)->getXmlContent(sub, config)));
             prof->buffer.setRetryCount(definition->findConfigSetup<ConfigUIntSetup>(ConfigVal::A_TRANSCODING_PROFILES_PROFLE_BUFFER_RETRY_COUNT)->getXmlContent(sub, config));
-        } else if (prof->getType() == TranscodingType::Internal) {
+        } else if (prof->usesInternalTranscoding()) {
             pugi::xml_node sub = definition->findConfigSetup<ConfigSetup>(ConfigVal::A_TRANSCODING_PROFILES_PROFLE_ENCODER)->getXmlElement(child);
             prof->encoder.setFormat(definition->findConfigSetup<ConfigStringSetup>(ConfigVal::A_TRANSCODING_PROFILES_PROFLE_ENCODER_FORMAT)->getXmlContent(sub, config));
             prof->encoder.setVCodec(definition->findConfigSetup<ConfigStringSetup>(ConfigVal::A_TRANSCODING_PROFILES_PROFLE_ENCODER_VCODEC)->getXmlContent(sub, config));

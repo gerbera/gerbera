@@ -111,18 +111,18 @@ TEST(FfmpegSoundtrackTest, ServesIndependentRangesFromPreparedFlacAndOnDemandWav
 {
     auto item = std::make_shared<CdsItem>(CdsEntryType::File);
     item->setMimeType(MIME_TYPE_SOUNDTRACK);
-    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Internal, "soundtrack");
-    profile->encoder.setVCodec("none");
+    auto profile = std::make_shared<TranscodingProfile>(true, TranscodingType::Soundtrack, "soundtrack");
     SoundtrackCache cache;
     auto prepare = [&] { return cache.prepare(item, profile, fs::temp_directory_path()); };
     std::string lastTag;
     for (const std::string codec : { "flac", "pcm_s24le", "pcm_s16le" }) {
         SCOPED_TRACE(codec);
         const bool wav = codec != "flac";
-        profile->encoder.setFormat(wav ? "wav" : "flac");
+        profile->encoder.setFormat(wav ? CONTENT_TYPE_WAV : CONTENT_TYPE_FLAC);
         profile->encoder.setACodec(codec);
         profile->setTargetMimeType(wav ? "audio/wav" : "audio/flac");
-        ASSERT_TRUE(profile->isSoundtrackProfile());
+        profile->setNumChannels(codec == "pcm_s16le" ? 1 : SOURCE);
+        ASSERT_TRUE(profile->isSeekableSoundtrack());
         item->setLocation(fs::absolute("fixtures/embedded-subtitles.mkv"), CdsEntryType::File);
         EXPECT_THROW(prepare(), std::runtime_error);
         item->setLocation(fs::absolute("fixtures/bpm-accuracy.mp4"), CdsEntryType::File);
@@ -147,6 +147,9 @@ TEST(FfmpegSoundtrackTest, ServesIndependentRangesFromPreparedFlacAndOnDemandWav
             EXPECT_EQ(bytes.substr(0, 4), "RIFF");
             EXPECT_EQ(AV_RL32(bytes.data() + 4), bytes.size() - 8);
             EXPECT_EQ(bytes.substr(8, 4), "WAVE");
+            if (profile->getNumChannels() != SOURCE) {
+                EXPECT_EQ(AV_RL16(bytes.data() + 22), profile->getNumChannels());
+            }
             EXPECT_EQ(AV_RL16(bytes.data() + 34), codec == "pcm_s24le" ? 24 : 16);
             data = bytes.find("data");
             ASSERT_NE(data, std::string::npos);
