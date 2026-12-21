@@ -332,10 +332,13 @@ void ContentManager::timerNotify(const std::shared_ptr<Timer::Parameter>& parame
         return;
 
     if (parameter->whoami() == Timer::TimerParamType::IDAutoscan) {
-        auto adir = autoscanList ? autoscanList->get(parameter->getID()) : nullptr;
+        // Editing a scan may change its list position, but not its ID.
+        auto adir = autoscanList ? autoscanList->get(parameter->getID(), true) : nullptr;
+        if (!adir || !adir->isValid() || adir->getTimerParameter() != parameter)
+            return;
 
         // do not rescan while other scans are still active
-        if (!adir || adir->getActiveScanCount() > 0 || adir->getTaskCount() > 0)
+        if (adir->getActiveScanCount() > 0 || adir->getTaskCount() > 0)
             return;
 
         rescanDirectory(adir, adir->getObjectID());
@@ -719,6 +722,9 @@ void ContentManager::_rescanDirectory(const std::shared_ptr<AutoscanDirectory>& 
     if (!adir)
         throw_std_runtime_error("ID valid but nullptr returned? this should never happen");
 
+    if (!adir->isValid())
+        return;
+
     fs::path rootpath = adir->getLocation();
 
     fs::path location;
@@ -733,13 +739,13 @@ void ContentManager::_rescanDirectory(const std::shared_ptr<AutoscanDirectory>& 
             }
             location = (containerID == CDS_ID_FS_ROOT) ? FS_ROOT_DIRECTORY : obj->getLocation();
             parentContainer = std::dynamic_pointer_cast<CdsContainer>(obj);
-        } catch (const std::runtime_error&) {
-            if (adir->persistent()) {
-                containerID = INVALID_OBJECT_ID;
-            } else {
-                removeAutoscanDirectory(adir);
+        } catch (const ObjectNotFoundException&) {
+            // A queued child scan can outlive a move. Its ID is not the scan root.
+            if (containerID != adir->getObjectID()) {
+                log_debug("Skipping obsolete child scan {} under {}", containerID, rootpath.c_str());
                 return;
             }
+            containerID = INVALID_OBJECT_ID;
         }
     }
 
@@ -1428,19 +1434,20 @@ std::shared_ptr<CdsObject> ContentManager::createObjectFromFile(const std::share
 void ContentManager::initLayout()
 {
     if (layoutEnabled) {
-        auto self = shared_from_this();
         auto lock = threadRunner->lockGuard("initLayout");
         auto layoutType = EnumOption<LayoutType>::getEnumOption(config, ConfigVal::IMPORT_SCRIPTING_VIRTUAL_LAYOUT_TYPE);
         importService->initLayout(layoutType);
-        for (std::size_t i = 0; i < autoscanList->size(); i++) {
-            auto autoscanDir = autoscanList->get(i);
-
-            auto asImportService = std::make_shared<ImportService>(context, converterManager);
-            asImportService->run(self, autoscanDir, autoscanDir->getLocation());
-            autoscanDir->setImportService(asImportService);
-            asImportService->initLayout(layoutType);
-        }
+        for (const auto& dir : getAutoscanDirectories())
+            initAutoscanLayout(dir, layoutType);
     }
+}
+
+void ContentManager::initAutoscanLayout(const std::shared_ptr<AutoscanDirectory>& dir, LayoutType layoutType, const std::shared_ptr<ImportService>& previous)
+{
+    auto service = std::make_shared<ImportService>(context, converterManager);
+    service->run(shared_from_this(), dir, dir->getLocation());
+    service->initLayout(layoutType, previous);
+    dir->setImportService(service);
 }
 
 void ContentManager::destroyLayout()
@@ -2065,14 +2072,17 @@ void ContentManager::removeAutoscanDirectory(const std::shared_ptr<AutoscanDirec
     database->removeAutoscanDirectory(adir);
     session_manager->containerChangedUI(adir->getObjectID());
 
-    if (adir->getScanMode() == AutoscanScanMode::Timed) {
-        // if 3rd parameter is true: won't fail if scanID doesn't exist
+    stopAutoscan(adir);
+}
+
+void ContentManager::stopAutoscan(const std::shared_ptr<AutoscanDirectory>& adir)
+{
+    // An inotify scan can still have a one-shot startup timer.
+    if (adir->getScanMode() != AutoscanScanMode::Manual)
         timer->removeTimerSubscriber(this, adir->getTimerParameter(), true);
-    }
 #ifdef HAVE_INOTIFY
-    else if (useAsInotify && (adir->getScanMode() == AutoscanScanMode::INotify)) {
+    if (useAsInotify && adir->getScanMode() == AutoscanScanMode::INotify)
         as_inotify->unmonitor(adir);
-    }
 #endif
 }
 
@@ -2095,15 +2105,14 @@ void ContentManager::handlePersistentAutoscanRecreate(const std::shared_ptr<Auto
 
 void ContentManager::setAutoscanDirectory(const std::shared_ptr<AutoscanDirectory>& dir)
 {
-    // We will have to change this for other scan modes
-    auto original = autoscanList->getByObjectID(dir->getObjectID());
-
-    if (original)
-        dir->setDatabaseID(original->getDatabaseID());
+    const auto original = autoscanList->getByObjectID(dir->getObjectID());
+    if (original) {
+        // Edits from the database view need not include a path or a live scan ID.
+        original->copyScanIdentityTo(dir);
+    }
 
     database->checkOverlappingAutoscans(dir);
 
-    // adding a new autoscan directory
     if (!original) {
         if (dir->getObjectID() == CDS_ID_FS_ROOT)
             dir->setLocation(FS_ROOT_DIRECTORY);
@@ -2121,56 +2130,32 @@ void ContentManager::setAutoscanDirectory(const std::shared_ptr<AutoscanDirector
             dir->setLocation(obj->getLocation());
         }
         dir->resetLMT();
-        database->addAutoscanDirectory(dir);
-        auto self = shared_from_this();
-        auto asImportService = std::make_shared<ImportService>(context, converterManager);
-        asImportService->run(self, dir, dir->getLocation());
-        dir->setImportService(asImportService);
-        auto layoutType = EnumOption<LayoutType>::getEnumOption(config, ConfigVal::IMPORT_SCRIPTING_VIRTUAL_LAYOUT_TYPE);
-        asImportService->initLayout(layoutType);
-        scanDir(dir, true);
-        return;
     }
 
-    if (original->getScanMode() == AutoscanScanMode::Timed)
-        timer->removeTimerSubscriber(this, original->getTimerParameter(), true);
-#ifdef HAVE_INOTIFY
-    else if (useAsInotify && (original->getScanMode() == AutoscanScanMode::INotify))
-        as_inotify->unmonitor(original);
-#endif
-
-    auto copy = std::make_shared<AutoscanDirectory>();
-    original->copyTo(copy);
-
-    copy->setHidden(dir->getHidden());
-    copy->setRecursive(dir->getRecursive());
-    copy->setInterval(dir->getInterval());
-    copy->setScanContent(dir->getScanContent());
-    copy->setDirTypes(dir->hasDirTypes());
-
-    if (dir->isValid())
-        autoscanList->remove(dir); // remove old version of dir
-
-    scanDir(copy, original->getScanMode() != copy->getScanMode());
-    copy->setScanMode(dir->getScanMode());
-    database->updateAutoscanDirectory(copy);
-}
-
-void ContentManager::scanDir(const std::shared_ptr<AutoscanDirectory>& dir, bool updateUI)
-{
-    if (dir->isValid())
+    // Bind the importer before retiring the old scan and its watches.
+    const auto layoutType = EnumOption<LayoutType>::getEnumOption(config, ConfigVal::IMPORT_SCRIPTING_VIRTUAL_LAYOUT_TYPE);
+    initAutoscanLayout(dir, layoutType, original ? original->getImportService() : nullptr);
+    if (original) {
+        database->updateAutoscanDirectory(dir);
+        stopAutoscan(original);
+        autoscanList->remove(original);
         autoscanList->add(dir, dir->getScanID());
-    else
+    } else {
+        database->addAutoscanDirectory(dir);
         autoscanList->add(dir);
+    }
 
-    if (dir->getScanMode() == AutoscanScanMode::Timed)
+    if (dir->getScanMode() == AutoscanScanMode::Timed) {
+        timer->addTimerSubscriber(this, dir->getInterval(), dir->getTimerParameter(), false);
         timerNotify(dir->getTimerParameter());
+    }
 #ifdef HAVE_INOTIFY
-    else if (useAsInotify && (dir->getScanMode() == AutoscanScanMode::INotify))
+    else if (useAsInotify && dir->getScanMode() == AutoscanScanMode::INotify) {
         as_inotify->monitor(dir);
+    }
 #endif
 
-    if (updateUI)
+    if (!original || original->getScanMode() != dir->getScanMode())
         session_manager->containerChangedUI(dir->getObjectID());
 }
 

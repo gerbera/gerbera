@@ -127,15 +127,13 @@ void AutoscanList::initTimer(
         if (autoScanDir->getScanMode() == AutoscanScanMode::INotify) {
             if (doInotify && inotify)
                 inotify->monitor(autoScanDir);
-            auto param = std::make_shared<Timer::Parameter>(Timer::TimerParamType::IDAutoscan, autoScanDir->getScanID());
             log_debug("Adding one-shot inotify scan");
-            timer->addTimerSubscriber(content.get(), std::chrono::minutes(1), std::move(param), true);
+            timer->addTimerSubscriber(content.get(), std::chrono::minutes(1), autoScanDir->getTimerParameter(), true);
         }
 #endif
         if (autoScanDir->getScanMode() == AutoscanScanMode::Timed) {
-            auto param = std::make_shared<Timer::Parameter>(Timer::TimerParamType::IDAutoscan, autoScanDir->getScanID());
             log_debug("Adding timed scan with interval {}", autoScanDir->getInterval().count());
-            timer->addTimerSubscriber(content.get(), autoScanDir->getInterval(), std::move(param), false);
+            timer->addTimerSubscriber(content.get(), autoScanDir->getInterval(), autoScanDir->getTimerParameter(), false);
         }
     }
 }

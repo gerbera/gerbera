@@ -460,6 +460,82 @@ TEST_F(PlaylistImportTest, InotifyExclusionMarkerReconcilesFilesWithoutIndexingT
     EXPECT_TRUE(indexed(sentinel));
 }
 
+TEST_P(InotifyImportTest, SwitchingToInotifyWatchesSubsequentChanges)
+{
+    start(GetParam(), DEFAULT_INTERNAL_CHARSET, AutoscanScanMode::INotify);
+    ASSERT_TRUE(waitForWatches({ source }));
+    const auto folder = root / "EditedAutoscan";
+    fs::create_directory(folder);
+    const auto id = content->ensurePathExistence(folder);
+    const auto mode = AutoscanDirectory::remapImportMode(GetParam());
+    auto manual = std::make_shared<AutoscanDirectory>(folder, AutoscanScanMode::Manual, true, false);
+    manual->setObjectID(id);
+    manual->setLayoutMode(mode);
+    content->setAutoscanDirectory(manual);
+    const auto scanID = manual->getScanID();
+
+    // An edit from the database view identifies the directory by object ID.
+    auto edit = std::make_shared<AutoscanDirectory>(fs::path {}, AutoscanScanMode::INotify, true, false);
+    edit->setObjectID(id);
+    edit->setLayoutMode(mode);
+    content->setAutoscanDirectory(edit);
+    const auto active = content->getAutoscanDirectory(folder);
+    ASSERT_NE(active, nullptr);
+    EXPECT_EQ(active->getScanID(), scanID);
+    EXPECT_EQ(active->getLayoutMode(), mode);
+    ASSERT_EQ(active->getScanMode(), AutoscanScanMode::INotify);
+    ASSERT_TRUE(waitForWatches({ source, folder }));
+    ASSERT_TRUE(drainEvents());
+
+    const auto track = folder / "WatchChild" / "EditedWatch.wav";
+    const auto title = track.stem().string();
+    writeWave(track, title);
+    ASSERT_TRUE(waitForMedia(track, title));
+    ASSERT_TRUE(drainEvents());
+
+    // A rescan queued before a move may still refer to the old child ID.
+    const auto child = database->findObjectByPath(track.parent_path(), UNUSED_CLIENT_GROUP, DbFileType::Directory);
+    ASSERT_NE(child, nullptr);
+    fs::remove_all(track.parent_path());
+    ASSERT_TRUE(drainEvents());
+    ASSERT_EQ(database->findObjectByPath(track.parent_path(), UNUSED_CLIENT_GROUP, DbFileType::Directory), nullptr);
+    content->rescanDirectory(active, child->getID());
+    ASSERT_TRUE(drainEvents());
+    EXPECT_EQ(content->getAutoscanDirectory(folder), active);
+    const auto later = folder / track.filename();
+    writeWave(later, title);
+    EXPECT_TRUE(waitForMedia(later, title));
+}
+
+TEST_P(InotifyImportTest, ScanNowRestoresRemovedFolderWithLiveParent)
+{
+    const auto artist = source / "RemovedArtist";
+    const auto album = artist / "RemovedAlbum";
+    const auto track = album / "Reimported.wav";
+    const auto title = track.stem().string();
+    writeWave(track, title);
+    start(GetParam(), DEFAULT_INTERNAL_CHARSET, AutoscanScanMode::INotify);
+    ASSERT_TRUE(waitForWatches({ source, artist, album }));
+    ASSERT_TRUE(waitForMedia(track, title));
+    ASSERT_TRUE(drainEvents());
+
+    // Web::Remove clears the indexed folder but leaves the files on disk.
+    const auto folder = database->findObjectByPath(artist, UNUSED_CLIENT_GROUP, DbFileType::Directory);
+    ASSERT_NE(folder, nullptr);
+    content->removeObject(nullptr, folder, {}, true, false);
+    ASSERT_EQ(database->findObjectByPath(track, UNUSED_CLIENT_GROUP, DbFileType::File), nullptr);
+    const auto adir = content->getAutoscanDirectory(source);
+    ASSERT_NE(adir, nullptr);
+    content->rescanDirectory(adir, adir->getObjectID());
+    ASSERT_TRUE(waitFor([&] { return importsIdle(); }, "Reimport after database removal"));
+    const auto restored = database->findObjectByPath(track, UNUSED_CLIENT_GROUP, DbFileType::File);
+    ASSERT_NE(restored, nullptr);
+    const auto parent = database->loadObject(restored->getParentID());
+    ASSERT_NE(parent, nullptr);
+    EXPECT_EQ(parent->getLocation(), album);
+    EXPECT_EQ(restored->getMetaData(MetadataFields::M_TITLE), title);
+}
+
 TEST_P(InotifyImportTest, UnmonitorRemovesWatchAfterDirectoryIsDeleted)
 {
     start(GetParam(), "UTF-8", AutoscanScanMode::INotify);

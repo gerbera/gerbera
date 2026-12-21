@@ -347,20 +347,29 @@ ImportService::ImportService(std::shared_ptr<Context> context, std::shared_ptr<C
     UpnpMap::initMap(upnpMap, mimetypeUpnpclassMap);
 }
 
-void ImportService::run(std::shared_ptr<ContentManager> content, std::shared_ptr<AutoscanDirectory> autoScan, fs::path path)
+void ImportService::run(std::shared_ptr<ContentManager> content, const std::shared_ptr<AutoscanDirectory>& autoScan, fs::path path)
 {
     this->content = std::move(content);
     metadataService = std::make_shared<MetadataService>(context, this->content);
     if (autoScan) {
-        this->autoscanDir = std::move(autoScan);
-        this->containerTypeMap = this->autoscanDir->getContainerTypes();
-        this->rootPath = std::move(path);
-        this->pcDirTypes = this->autoscanDir->hasDirTypes();
+        scanOwner = autoScan;
+        containerTypeMap = autoScan->getContainerTypes();
+        rootPath = std::move(path);
+        pcDirTypes = autoScan->hasDirTypes();
     }
 }
 
-void ImportService::initLayout(LayoutType layoutType)
+void ImportService::initLayout(LayoutType layoutType, const std::shared_ptr<ImportService>& previous)
 {
+    // Script contexts are named by root. Do not register the same path twice.
+    if (previous && previous->rootPath == rootPath) {
+        layout = previous->layout;
+#ifdef HAVE_JS
+        playlistParserScript = previous->playlistParserScript;
+        metafileParserScript = previous->metafileParserScript;
+        cuesheetParserScript = previous->cuesheetParserScript;
+#endif
+    }
     if (!layout) {
         log_debug("virtual layout Type {}", layoutType);
         try {
@@ -438,6 +447,7 @@ std::shared_ptr<CdsObject> ImportService::doImport(
     std::unordered_set<int>& currentContent,
     const std::shared_ptr<GenericTask>& task)
 {
+    const auto autoscanDir = scanOwner.lock();
     // A single event can be inside an excluded subtree even when no directory scan is active.
     if (!rootPath.empty() && location != rootPath) {
         for (auto parent = location.parent_path(); !parent.empty(); parent = parent.parent_path()) {
@@ -500,7 +510,7 @@ std::shared_ptr<CdsObject> ImportService::doImport(
 
         log_debug("import of {} left {} item(s) to be deleted", location.c_str(), currentContent.size());
 
-        if (!task && autoscanDir && autoscanDir->updateLMT()) {
+        if (!task && autoscanDir && autoscanDir->isValid() && autoscanDir->updateLMT()) {
             log_debug("Updating last_modified for autoscan directory {}", autoscanDir->getLocation().c_str());
             database->updateAutoscanDirectory(autoscanDir);
         }
@@ -517,6 +527,7 @@ std::shared_ptr<CdsObject> ImportService::doImport(
 
 bool ImportService::hasNoMediaFile(const fs::path& directory) const
 {
+    const auto autoscanDir = scanOwner.lock();
     if (noMediaName.empty() || (autoscanDir && autoscanDir->getLayoutMode() != ImportMode::Gerbera))
         return false;
     const auto marker = directory / noMediaName;
@@ -529,6 +540,7 @@ bool ImportService::hasNoMediaFile(const fs::path& directory) const
 
 std::optional<std::chrono::seconds> ImportService::importModifiedTime(const fs::directory_entry& entry) const
 {
+    const auto autoscanDir = scanOwner.lock();
     std::error_code error;
     const auto modified = entry.last_write_time(error);
     if (!error)
@@ -543,6 +555,7 @@ void ImportService::readDir(
     const std::shared_ptr<StateCache>& stateCache,
     const fs::path& location, AutoScanSetting settings)
 {
+    const auto autoscanDir = scanOwner.lock();
     log_debug("start {}", location.string());
     const bool excluded = hasNoMediaFile(location);
     if (excluded) {
@@ -584,6 +597,7 @@ void ImportService::readFile(
     const std::shared_ptr<StateCache>& stateCache,
     const fs::path& location)
 {
+    const auto autoscanDir = scanOwner.lock();
     auto dirEntry = fs::directory_entry(location.parent_path());
     stateCache->cacheState(location.parent_path(), dirEntry, ImportState::New, autoscanDir, toSeconds(dirEntry.last_write_time(ec)));
 
@@ -705,7 +719,11 @@ void ImportService::createContainers(
                     log_error("createContainers: Failed to load parent container {}, {}", contPath.c_str(), EX(e));
                 }
             } else {
-                // Create container
+                // A web removal leaves the files in place. If the directory is
+                // gone from the database, cached IDs below it are stale too.
+                const auto cached = getContainer(contPath.string());
+                if (cached)
+                    clearCache();
                 stateEntry->setObject(ImportState::Created, createSingleContainer(parentContainerId, dirEntry, UPNP_CLASS_CONTAINER_FOLDER));
             }
         }
@@ -760,6 +778,7 @@ void ImportService::createItems(
     const std::shared_ptr<StateCache>& stateCache,
     AutoScanSetting& settings)
 {
+    const auto autoscanDir = scanOwner.lock();
     log_debug("start {}", rootPath.string());
     std::shared_ptr<CdsContainer> parentContainer = nullptr;
     auto lastModifiedCurrentMax = std::chrono::seconds::zero();
@@ -972,6 +991,7 @@ bool ImportService::updateSingleItem(
     const std::shared_ptr<CdsItem>& item,
     const std::string& mimetype)
 {
+    const auto autoscanDir = scanOwner.lock();
     const auto mTime = importModifiedTime(dirEntry);
     if (!mTime)
         return false;
@@ -1015,6 +1035,7 @@ bool ImportService::fillLayout(
     const std::shared_ptr<GenericTask>& task,
     const fs::path& requiredPlaylist, DeferredPlaylistRemovals deferredRemovals)
 {
+    const auto autoscanDir = scanOwner.lock();
     bool complete = requiredPlaylist.empty();
 #ifdef HAVE_JS
     std::unordered_set<int> playlists;
@@ -1071,6 +1092,7 @@ bool ImportService::fillSingleLayout(
     const std::shared_ptr<GenericTask>& task,
     [[maybe_unused]] DeferredPlaylistRemovals deferredRemovals)
 {
+    const auto autoscanDir = scanOwner.lock();
     std::shared_ptr<CdsObject> cdsObject = state ? state->getObject() : std::move(object);
     log_debug("cds {}, layout {}, autoscanDir {}", !!cdsObject, !!layout, !!autoscanDir);
 
@@ -1146,6 +1168,7 @@ void ImportService::processItemLayout(
 
 void ImportService::refreshAudioLayout(const std::shared_ptr<CdsObject>& object, const std::shared_ptr<CdsContainer>& parent)
 {
+    const auto autoscanDir = scanOwner.lock();
     // Reuse indexed metadata only while the physical source remains unchanged.
     std::error_code error;
     const fs::directory_entry file(object->getLocation(), error);
@@ -1202,6 +1225,7 @@ void ImportService::addExtraObjects(
     const std::shared_ptr<StateCache>& stateCache,
     const std::vector<int>& newIds)
 {
+    const auto autoscanDir = scanOwner.lock();
     for (auto id : newIds) {
         auto cueObj = database->loadObject(id);
         auto location = cueObj->getLocation();
@@ -1265,6 +1289,7 @@ void ImportService::finishScan(
     std::chrono::seconds lmt,
     const std::shared_ptr<CdsObject>& firstObject)
 {
+    const auto autoscanDir = scanOwner.lock();
     if (autoscanDir) {
         autoscanDir->setCurrentLMT(location, lmt > std::chrono::seconds::zero() ? lmt : std::chrono::seconds(1));
         if (parent && lmt > std::chrono::seconds::zero()) {
