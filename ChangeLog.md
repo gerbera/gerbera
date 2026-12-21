@@ -13,6 +13,7 @@
 - Allow multiple clients by ip
 - Build with libpqxx 8
 - Bump npm packages in /gerbera-web
+- Bump release-drafter/release-drafter from 7 to 8
 - Bump serialize-javascript from 7.1.1 to 7.1.2 in /gerbera-web
 - Classify physical playlist files before generic audio/video mappings
 - Cleanup asx tests
@@ -38,8 +39,8 @@
 - Fix getValidUTF8CutPosition splitting multibyte characters
 - Fix hang when shutting down the SQLite thread
 - Fix hang when stopping Gerbera during startup
-- Fix import of configured ASF auxiliary attributes
 - Fix import for non-media files
+- Fix import of configured ASF auxiliary attributes
 - Fix internal transcoding with ffmpeg
 - Fix internal video (mpeg) transcoding
 - Fix main debian package name
@@ -91,8 +92,9 @@
 - Support creating, appending to, reordering and deleting M3U8 playlists via UPnP ContentDirectory
 - Test numeric client addresses without reverse DNS assumptions
 - transcode: fix build with ffmpeg 7.0
-- Update Network Wrapper
 - Update metadata\_service to use content-type
+- Update Network Wrapper
+- Update ReleaseDrafter Template after Version Bump
 - Update Sphinx to 9.2.0
 - Update to cxxopts-gf81e75
 - Update to ffmpegthumbnailer 2.4.1
