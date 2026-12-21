@@ -66,6 +66,14 @@
 #define CONTENT_TYPE_WAVPACK "wv"
 #define CONTENT_TYPE_WMA "wma"
 
+#define AUDIO_CODEC_AAC "aac"
+#define AUDIO_CODEC_PCM_S16LE "pcm_s16le"
+#define AUDIO_CODEC_PCM_S24LE "pcm_s24le"
+
+#define MIMETYPE_FLAC "audio/flac"
+#define MIMETYPE_WAV "audio/wav"
+#define MIMETYPE_VIDEO_MP4 "video/mp4"
+
 #define MIME_TYPE_CUESHEET "text/cue"
 #define MIME_TYPE_MPEGURL "audio/x-mpegurl"
 #define MIME_TYPE_ASX_PLAYLIST "video/x-ms-asx"

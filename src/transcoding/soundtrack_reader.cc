@@ -58,7 +58,7 @@ SoundtrackReader::SoundtrackReader(std::shared_ptr<SoundtrackFile> source,
 
 void SoundtrackReader::addHeaders(Headers& headers, bool wantDigest) const
 {
-    headers.addHeader("ETag", source->tag);
+    headers.addHeader(HTTP_HEADER_ETAG, source->tag);
 #ifdef HAVE_RESOURCE_DIGEST
     if (wantDigest && prepared) {
         std::lock_guard<std::mutex> lock(source->digestMutex);
@@ -68,10 +68,10 @@ void SoundtrackReader::addHeaders(Headers& headers, bool wantDigest) const
             reader.open(UPNP_READ);
             reader.addDigestHeaders(result, source->size);
             reader.close();
-            source->digest = result.getHeader("Repr-Digest");
+            source->digest = result.getHeader(HTTP_HEADER_REPR_DIGEST);
         }
         if (!source->digest->empty())
-            headers.addHeader("Repr-Digest", *source->digest);
+            headers.addHeader(HTTP_HEADER_REPR_DIGEST, *source->digest);
     }
 #endif
 }

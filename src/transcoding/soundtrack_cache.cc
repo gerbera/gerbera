@@ -32,6 +32,7 @@
 #include "exceptions.h"
 #include "metadata/metadata_enums.h"
 #include "transcoding/soundtrack_reader.h"
+#include "upnp/headers.h"
 #include "util/grb_fs.h"
 #include "util/tools.h"
 
@@ -71,7 +72,8 @@ void SoundtrackCache::clear()
 std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
     const std::shared_ptr<CdsObject>& obj,
     const std::shared_ptr<TranscodingProfile>& profile,
-    const fs::path& tmpDir)
+    const fs::path& tmpDir,
+    std::size_t entryCount)
 {
     if (!profile->isSeekableSoundtrack())
         throw_std_runtime_error("Invalid profile for soundtrack {}", obj->getID());
@@ -109,7 +111,7 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
         }
         if (!file->size || soundtrackKey(obj->getLocation(), profile) != key)
             throw_std_runtime_error("Empty or changed soundtrack for {}", obj->getLocation().string());
-        file->tag = fmt::format("\"{}\"", generateRandomId());
+        file->tag = fmt::format(HTTP_ETAG_FORMAT, generateRandomId());
         entry->file = std::move(file);
     }
     auto file = entry->file;
@@ -127,11 +129,11 @@ std::unique_ptr<SoundtrackReader> SoundtrackCache::prepare(
     {
         std::lock_guard<std::mutex> lock(mutex);
         entry.reset();
-        // Keep four recent results. Only in-flight preparations hold an
-        // additional entry reference. Readers retain the file independently.
+        // Only in-flight preparations hold an additional entry reference.
+        // Readers retain the file independently.
         std::size_t retained = 0;
         recent.remove_if([&](const auto& candidate) {
-            return ++retained > 4 && candidate.use_count() == 1;
+            return ++retained > entryCount && candidate.use_count() == 1;
         });
     }
     return std::make_unique<SoundtrackReader>(std::move(file), obj, profile);

@@ -30,6 +30,9 @@ Gerbera - https://gerbera.io/
 #include <optional>
 #include <vector>
 
+#define RIFF_MAGIC "RIFF"
+#define RIFF_DATA_CHUNK "data"
+
 namespace fs = std::filesystem;
 
 class StringConverter;

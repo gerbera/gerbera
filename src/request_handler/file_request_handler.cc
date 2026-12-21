@@ -297,7 +297,8 @@ std::unique_ptr<SoundtrackReader> FileRequestHandler::openSoundtrack(
     auto item = std::dynamic_pointer_cast<CdsItem>(obj);
     if (!item || item->getMimeType() != MIME_TYPE_SOUNDTRACK)
         return {};
-    return context->getSoundtracks()->prepare(obj, profile, config->getOption(ConfigVal::TRANSCODING_CACHE));
+    return context->getSoundtracks()->prepare(obj, profile,
+        config->getOption(ConfigVal::TRANSCODING_CACHE), config->getUIntOption(ConfigVal::TRANSCODING_CACHE_ENTRY_COUNT));
 }
 #endif
 

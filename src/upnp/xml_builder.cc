@@ -811,7 +811,7 @@ std::string UpnpXMLBuilder::renderResourceURL(
     if (ext.empty()) {
         auto mimeType = getMimeType(res, mimeMappings);
         auto contentType = getValueOrDefault(ctMappings, mimeType);
-        if (contentType.empty() && purpose == ResourcePurpose::Transcode && mimeType == "audio/wav")
+        if (contentType.empty() && purpose == ResourcePurpose::Transcode && mimeType == MIMETYPE_WAV)
             contentType = CONTENT_TYPE_WAV;
         // SRT content gets a .srt URL, not .sub
         if (contentType.empty() && purpose == ResourcePurpose::Subtitle)

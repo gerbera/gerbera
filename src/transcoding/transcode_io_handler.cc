@@ -77,6 +77,8 @@ extern "C" {
 #include <limits>
 #include <utility>
 
+#define TRANSCODE_OPEN_ERROR "Opening {} failed: {}"
+
 TranscodeInternalIOHandler::TranscodeInternalIOHandler(
     const fs::path& filename,
     fs::path tempPath,
@@ -118,8 +120,9 @@ void TranscodeInternalIOHandler::open(UpnpOpenFileMode_t mode)
 
     std::lock_guard<std::mutex> lock(mutex);
     auto path = tmpDir / fmt::format("grb-tr-{}.{}", generateRandomId(), profile->encoder.getFormat());
-    if (int ret = init(path); ret < 0)
-        throw_std_runtime_error("Opening {} failed: {}", file.getPath().string(), av_err2str(ret));
+    int ret = init(path);
+    if (ret < 0)
+        throw_std_runtime_error(TRANSCODE_OPEN_ERROR, file.getPath().string(), av_err2str(ret));
 }
 
 WavHeader TranscodeInternalIOHandler::openWav(off_t startSample)
@@ -128,8 +131,9 @@ WavHeader TranscodeInternalIOHandler::openWav(off_t startSample)
         throw_std_runtime_error("Invalid WAV request");
     // A non-seekable WAV muxer leaves both lengths unknown. Keep its header
     // (including the speaker mask) and supply the sizes without reading PCM.
-    if (int ret = init("soundtrack.wav", startSample); ret < 0)
-        throw_std_runtime_error("Opening {} failed: {}", file.getPath().string(), av_err2str(ret));
+    int ret = init("soundtrack.wav", startSample);
+    if (ret < 0)
+        throw_std_runtime_error(TRANSCODE_OPEN_ERROR, file.getPath().string(), av_err2str(ret));
 
     const auto stream = inFormatContext->streams[*audioStream];
     const auto pcm = as_codecpar(outFormatContext->streams[0]);
@@ -161,8 +165,8 @@ WavHeader TranscodeInternalIOHandler::openWav(off_t startSample)
     result.bytes = readBuffer();
     result.blockAlign = pcm->block_align;
     const auto length = result.bytes.size();
-    if (length < 44 || std::memcmp(result.bytes.data(), "RIFF", 4)
-        || std::memcmp(result.bytes.data() + length - 8, "data", 4)
+    if (length < 44 || std::memcmp(result.bytes.data(), RIFF_MAGIC, 4)
+        || std::memcmp(result.bytes.data() + length - 8, RIFF_DATA_CHUNK, 4)
         || result.blockAlign <= 0 || frames <= 0)
         throw_std_runtime_error("Cannot determine WAV layout for {}", file.getPath().string());
 
@@ -299,7 +303,7 @@ int TranscodeInternalIOHandler::open_input_file()
             }
             audioStream = streamNumber;
             if (profile->encoder.getFormat() == CONTENT_TYPE_FLAC && params->codec_id == AV_CODEC_ID_FLAC
-                && profile->encoder.getACodec() == "flac" && profile->encoder.getAFilter().empty()
+                && profile->encoder.getACodec() == CONTENT_TYPE_FLAC && profile->encoder.getAFilter().empty()
                 && profile->getSampleFreq() == SOURCE && profile->getNumChannels() == SOURCE)
                 continue; // Remux compatible FLAC packets without decoding or encoding.
         }
@@ -458,7 +462,8 @@ int TranscodeInternalIOHandler::filterPacket()
         av_packet_unref(packet);
         return 0;
     }
-    if (auto it = filteringCtx.find(stream_index); it != filteringCtx.end()) {
+    auto it = filteringCtx.find(stream_index);
+    if (it != filteringCtx.end()) {
         const auto& filter = it->second;
         auto stream = streamCtx.at(stream_index);
 
