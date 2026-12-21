@@ -20,24 +20,29 @@ autolabeler:
 
 categories:
   - title: '🌼 Features'
-    labels:
-      - 'feature'
-      - 'enhancement'
+    when:
+      label:
+        - 'feature'
+        - 'enhancement'
   - title: '🐞 Bug Fixes'
-    labels:
-      - 'fix'
-      - 'bugfix'
-      - 'bug'
+    when:
+      label:
+        - 'fix'
+        - 'bugfix'
+        - 'bug'
   - title: '📚 Dependencies'
-    labels:
-      - 'update'
-      - 'library'
-      - 'dependencies'
-
-exclude-labels:
-  - ignore
-  - release
-change-template: ' * $TITLE (#$NUMBER), thanks @$AUTHOR'
+    when:
+      label:
+        - 'update'
+        - 'library'
+        - 'dependencies'
+  - type: 'pre-exclude'
+    when:
+      label:
+        - 'ignore'
+        - 'release'
+pr-template: ' * $CHANGE_TITLE (#$CHANGE_REFERENCE), thanks @$CHANGE_AUTHOR'
+new-contributor-template: ' * $AUTHOR first contributed to gerbera in $CHANGE_REFERENCE'
 no-changes-template: ' * Nothing'
 
 template: |
@@ -46,6 +51,7 @@ template: |
   # Documentation
 
   Please see our [Documentation](https://docs.gerbera.io/en/stable) for how to [install the latest stable Gerbera version](https://docs.gerbera.io/en/stable/install.html) on your system.
+  If upgrading from and older version or changing the package source, please also refer to our [Troubleshooting Guide](https://docs.gerbera.io/en/latest/troubleshooting.html).
 
   # Changes
 
