@@ -96,6 +96,7 @@ public:
         int containerId,
         bool cancellable,
         bool refreshExisting);
+    std::shared_ptr<AutoscanDirectory> getAutoscanDirectory() const { return adir; }
     void run() override;
 };
 

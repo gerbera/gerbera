@@ -30,6 +30,7 @@
 #include "cds/cds_objects.h"
 #include "config/result/autoscan.h"
 #include "content/autoscan_setting.h"
+#include "content/cm_task.h"
 #include "content/content.h"
 #include "content/inotify/autoscan_inotify.h"
 #include "content/inotify/directory_watch.h"
@@ -80,6 +81,10 @@ std::pair<bool, std::shared_ptr<AutoscanDirectory>> InotifyHandler::getAutoscanD
 {
     std::error_code ec;
     dirEnt = fs::directory_entry(path, ec);
+    bool isDir = AUTOSCAN_IS_DIR(mask);
+    if (!ec && !isDir)
+        isDir = !isRegularFile(dirEnt, ec);
+
     if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory)
         throw fs::filesystem_error("Cannot verify inotify event target", path, ec);
     if (AUTOSCAN_WAS_REMOVED(mask) && !ec) {
@@ -90,19 +95,11 @@ std::pair<bool, std::shared_ptr<AutoscanDirectory>> InotifyHandler::getAutoscanD
         log_debug("Ignoring event {} for absent target {}", InotifyUtil::mapFlags(mask), path.c_str());
         return { false, nullptr };
     }
-    bool isDir = AUTOSCAN_IS_DIR(mask);
-    if (!ec) {
-        isDir = isDir || !isRegularFile(path, ec);
-    } else if (!isDir) {
-        isDir = !isRegularFile(path, ec);
-    }
     auto watchAs = wdObj->getAppropriateAutoscan(path);
     if (watchAs)
         adir = watchAs->getAutoscanDirectory();
     if (!watchAs || !adir) {
         log_debug("autoscan not found in watches? ({}, watchAs:{}, adir:{}, {})", wd, watchAs != nullptr, adir != nullptr, path.c_str());
-    } else if (ec && !AUTOSCAN_WAS_REMOVED(mask)) {
-        log_error("Failed to read {} for event {}: {}", path.c_str(), InotifyUtil::mapFlags(mask), ec.message());
     }
     log_debug("autoscan for watch (isDir:{}, adir:{}, {})", isDir, adir != nullptr, path.c_str());
     return { isDir, adir };
@@ -164,7 +161,17 @@ int InotifyHandler::doExistingEntry(
             && ((!AUTOSCAN_IS_WRITTEN(mask) && !AUTOSCAN_IS_MOVED(mask))
                 || (importMode != ImportMode::Gerbera && !content->isMediaOrPlaylistItem(changedObject, adir)))) {
             log_debug("deleting {}", path.c_str());
-            content->removeObject(adir, changedObject, path, !AUTOSCAN_IS_MOVED(mask), false);
+            // Only defer a removal that would race the active import. Otherwise
+            // the next close could still pick up the ID of an earlier file.
+            bool queueRemoval = false;
+            if (adir && AUTOSCAN_WAS_REMOVED(mask)) {
+                const auto active = content->getCurrentTask();
+                const auto add = std::dynamic_pointer_cast<CMAddFileTask>(active);
+                const auto scan = std::dynamic_pointer_cast<CMRescanDirectoryTask>(active);
+                queueRemoval = (add && (isSubDir(add->getPath(), path) || isSubDir(path, add->getPath())))
+                    || (scan && scan->getAutoscanDirectory() == adir);
+            }
+            content->removeObject(adir, changedObject, path, !AUTOSCAN_IS_MOVED(mask), queueRemoval);
             changedObject = nullptr;
         }
     }

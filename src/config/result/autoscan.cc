@@ -37,6 +37,7 @@
 #include "cds/cds_container.h"
 #include "exceptions.h"
 #include "util/enum_iterator.h"
+#include "util/grb_fs.h"
 #include "util/tools.h"
 
 #include <array>
@@ -225,6 +226,14 @@ std::chrono::seconds AutoscanDirectory::getPreviousLMT(const fs::path& loc, cons
 std::chrono::seconds AutoscanDirectory::getPreviousLMT() const
 {
     return last_mod_previous_scan;
+}
+
+bool AutoscanDirectory::isMissingEntry(const fs::path& path, const std::error_code& error) const
+{
+    if (error != std::errc::no_such_file_or_directory || mode != AutoscanScanMode::INotify || path == location)
+        return false;
+    std::error_code ec;
+    return isSubDir(path, location) && fs::is_directory(location, ec);
 }
 
 void AutoscanDirectory::setLocation(const fs::path& location)

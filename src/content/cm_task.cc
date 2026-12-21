@@ -95,7 +95,15 @@ void CMAddFileTask::run()
     const auto describeFailure = [&] {
         return fmt::format("Add file task failed for {}", dirEnt.path().c_str());
     };
-    runAutoscanTask(content, asSetting.adir, [&] { content->_addFile(dirEnt, rootpath, asSetting, self); }, describeFailure);
+    try {
+        runAutoscanTask(content, asSetting.adir, [&] { content->_addFile(dirEnt, rootpath, asSetting, self); }, describeFailure);
+    } catch (const fs::filesystem_error& ex) {
+        // A later move or deletion can overtake a queued inotify import.
+        // runAutoscanTask already logged it at debug level and released the task count.
+        const bool missing = asSetting.adir && asSetting.adir->isMissingEntry(dirEnt.path(), ex);
+        if (!missing)
+            throw;
+    }
 }
 
 CMRemoveObjectTask::CMRemoveObjectTask(std::shared_ptr<ContentManager> content, std::shared_ptr<AutoscanDirectory> adir,

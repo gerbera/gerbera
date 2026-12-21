@@ -66,6 +66,7 @@ AutoscanInotify::AutoscanInotify(const std::shared_ptr<Content>& content)
 void AutoscanInotify::threadProc()
 {
     std::error_code ec;
+    const auto noMediaName = config->getOption(ConfigVal::IMPORT_NOMEDIA_FILE);
     while (!shutdownFlag) {
         try {
             std::unique_lock<std::mutex> lock(mutex);
@@ -171,6 +172,15 @@ void AutoscanInotify::threadProc()
                 auto [isDir, adir] = handler.getAutoscanDirectory(wdObj);
 
                 handler.doMove(wdObj);
+
+                // A marker changes which files belong in the index. It is never a media item.
+                if (adir && !isDir && !noMediaName.empty() && path.filename() == noMediaName) {
+                    const bool changed = event->mask & (IN_CREATE | IN_DELETE | IN_MOVED_TO | IN_MOVED_FROM);
+                    const bool staged = adir->getLayoutMode() == ImportMode::Gerbera;
+                    if (changed && staged)
+                        content->rescanDirectory(adir, adir->getObjectID(), adir->getLocation(), false);
+                    continue;
+                }
 
                 AutoScanSetting asSetting;
                 asSetting.adir = adir;

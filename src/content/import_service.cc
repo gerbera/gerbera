@@ -324,7 +324,6 @@ ImportService::ImportService(std::shared_ptr<Context> context, std::shared_ptr<C
     , database(this->context->getDatabase())
     , converterManager(std::move(converterManager))
     , containerTypeMap(AutoscanDirectory::ContainerTypesDefaults)
-    , importStateCache(std::make_shared<StateCache>())
     , containerCache(this->config->getBoolOption(ConfigVal::IMPORT_CASE_SENSITIVE_TAGS))
 {
     hasReadableNames = config->getBoolOption(ConfigVal::IMPORT_READABLE_NAMES);
@@ -439,14 +438,22 @@ std::shared_ptr<CdsObject> ImportService::doImport(
     std::unordered_set<int>& currentContent,
     const std::shared_ptr<GenericTask>& task)
 {
+    // A single event can be inside an excluded subtree even when no directory scan is active.
+    if (!rootPath.empty() && location != rootPath) {
+        for (auto parent = location.parent_path(); !parent.empty(); parent = parent.parent_path()) {
+            const bool excluded = hasNoMediaFile(parent);
+            if (excluded)
+                return nullptr;
+            if (parent == rootPath || parent == parent.root_path())
+                break;
+        }
+    }
     auto stateCache = std::make_shared<StateCache>();
     log_debug("start {} root '{}' update {}", location.string(), rootPath.string(), !!settings.changedObject);
     if (activeScan.empty()) {
         if (settings.refreshExisting || settings.changedObject || !autoscanDir || autoscanDir->getScanMode() != AutoscanScanMode::INotify)
             clearCache();
         activeScan = location;
-        if (importStateCache->contentStateCache.empty() || location == rootPath)
-            importStateCache = stateCache;
     } else {
         log_debug("Additional scan {}, already active {}", location.c_str(), activeScan.c_str());
     }
@@ -499,8 +506,6 @@ std::shared_ptr<CdsObject> ImportService::doImport(
         }
         if (activeScan == location)
             activeScan.clear();
-        if (importStateCache->contentStateCache.size() < stateCache->contentStateCache.size())
-            importStateCache = stateCache;
         return layoutComplete ? stateCache->getObject(location) : nullptr;
     } catch (const fs::filesystem_error&) {
         if (activeScan == location)
@@ -510,31 +515,67 @@ std::shared_ptr<CdsObject> ImportService::doImport(
     }
 }
 
+bool ImportService::hasNoMediaFile(const fs::path& directory) const
+{
+    if (noMediaName.empty() || (autoscanDir && autoscanDir->getLayoutMode() != ImportMode::Gerbera))
+        return false;
+    const auto marker = directory / noMediaName;
+    std::error_code error;
+    const bool present = isRegularFile(marker, error);
+    if (error && error != std::errc::no_such_file_or_directory && error != std::errc::not_a_directory)
+        throw fs::filesystem_error("Cannot check directory exclusion", directory, error);
+    return present;
+}
+
+std::optional<std::chrono::seconds> ImportService::importModifiedTime(const fs::directory_entry& entry) const
+{
+    std::error_code error;
+    const auto modified = entry.last_write_time(error);
+    if (!error)
+        return toSeconds(modified);
+    const bool missing = autoscanDir && autoscanDir->isMissingEntry(entry.path(), error);
+    if (missing)
+        return std::nullopt;
+    throw fs::filesystem_error("Cannot read modification time", entry.path(), error);
+}
+
 void ImportService::readDir(
     const std::shared_ptr<StateCache>& stateCache,
     const fs::path& location, AutoScanSetting settings)
 {
     log_debug("start {}", location.string());
+    const bool excluded = hasNoMediaFile(location);
+    if (excluded) {
+        stateCache->contentStateCache.erase(location);
+        return;
+    }
     auto dirIterator = fs::directory_iterator(location, ec);
     if (ec) {
-        throw fs::filesystem_error("Cannot enumerate import directory", location, ec);
+        const bool missing = autoscanDir && autoscanDir->isMissingEntry(location, ec);
+        if (!missing)
+            throw fs::filesystem_error("Cannot enumerate import directory", location, ec);
+        stateCache->contentStateCache.erase(location);
+        return;
     }
     settings.mergeOptions(config, location);
     for (auto&& dirEntry : dirIterator) {
         auto&& entryPath = dirEntry.path();
-        if (entryPath.empty() || isHiddenFile(entryPath, true, dirEntry, settings)) {
+        const bool directory = dirEntry.is_directory(ec);
+        const bool hidden = entryPath.empty() || isHiddenFile(entryPath, directory, dirEntry, settings);
+        if (hidden)
             continue;
-        }
-        stateCache->cacheState(entryPath, dirEntry, ImportState::New, autoscanDir, toSeconds(dirEntry.last_write_time(ec)));
-        if (dirEntry.is_directory(ec) && settings.recursive) {
-            if (!ec) {
-                readDir(stateCache, entryPath, settings);
-            } else {
-                throw fs::filesystem_error("Cannot determine import entry type", entryPath, ec);
-            }
-        } else if (ec) {
+        if (ec) {
+            const bool gone = autoscanDir && autoscanDir->isMissingEntry(entryPath, ec);
+            if (gone)
+                continue;
             throw fs::filesystem_error("Cannot read import entry", entryPath, ec);
         }
+        const auto modified = importModifiedTime(dirEntry);
+        if (!modified)
+            continue;
+        stateCache->cacheState(entryPath, dirEntry, ImportState::New, autoscanDir, *modified);
+        if (directory && settings.recursive)
+            readDir(stateCache, entryPath, settings);
     }
     log_debug("end {}", location.string());
 }
@@ -575,7 +616,7 @@ void ImportService::removeHidden(const std::shared_ptr<StateCache>& stateCache, 
         auto cacheLock = StateCache::CacheAutoLock(stateCache->cacheMutex);
         for (auto&& hiddenPath : hiddenPaths) {
             for (auto it = stateCache->contentStateCache.begin(); it != stateCache->contentStateCache.end();) {
-                if (startswith(it->first.string(), hiddenPath.string())) {
+                if (isSubDir(it->first, hiddenPath)) {
                     stateCache->contentStateCache.erase(it++);
                 } else {
                     ++it;
@@ -596,19 +637,10 @@ bool ImportService::isHiddenFile(
         return true;
     if ((name.at(0) == '.' && !settings.hidden)
         || (!settings.followSymlinks && dirEntry.is_symlink())
+        || (!isDirectory && name == noMediaName)
         || config->getConfigFilename() == entryPath) {
-        importStateCache->cacheState(entryPath, dirEntry, ImportState::ToDelete, autoscanDir);
         log_vdebug("hidden {}", entryPath.string());
         return true;
-    }
-    if (!noMediaName.empty()) {
-        auto noMediaFile = (isDirectory) ? entryPath / noMediaName : entryPath.parent_path() / noMediaName;
-        {
-            auto cacheLock = StateCache::CacheAutoLock(importStateCache->cacheMutex);
-            if (importStateCache->contentStateCache.find(noMediaFile) != importStateCache->contentStateCache.end()) {
-                return !importStateCache->contentStateCache.at(noMediaFile) || importStateCache->contentStateCache.at(noMediaFile)->getState() != ImportState::Broken; // broken means: file not found
-            }
-        }
     }
     return false;
 }
@@ -814,7 +846,11 @@ void ImportService::createItems(
                     if (!sortKey.empty()) {
                         item->setSortKey(sortKey);
                     }
-                    updateSingleItem(dirEntry, item, item->getMimeType());
+                    const bool updated = updateSingleItem(dirEntry, item, item->getMimeType());
+                    if (!updated) {
+                        stateEntry->setObject(ImportState::Broken, nullptr);
+                        continue;
+                    }
                     if (lastModifiedNewMax < cdsObj->getMTime())
                         lastModifiedNewMax = cdsObj->getMTime();
                     std::vector<int> newIds;
@@ -908,7 +944,9 @@ std::pair<bool, std::shared_ptr<CdsObject>> ImportService::createSingleItem(cons
     if (!sortKey.empty()) {
         item->setSortKey(sortKey);
     }
-    updateSingleItem(dirEntry, item, mimetype);
+    const bool updated = updateSingleItem(dirEntry, item, mimetype);
+    if (!updated)
+        return { true, nullptr };
 
     return { skip, item };
 }
@@ -929,20 +967,34 @@ std::string ImportService::makeTitle(const fs::path& objectPath, const std::stri
     return mval;
 }
 
-void ImportService::updateSingleItem(
+bool ImportService::updateSingleItem(
     const fs::directory_entry& dirEntry,
     const std::shared_ptr<CdsItem>& item,
     const std::string& mimetype)
 {
-    auto mTime = toSeconds(dirEntry.last_write_time(ec));
-    item->setMTime(mTime);
-    item->setUTime(mTime);
-    item->setSizeOnDisk(getFileSize(dirEntry));
+    const auto mTime = importModifiedTime(dirEntry);
+    if (!mTime)
+        return false;
+    item->setMTime(*mTime);
+    item->setUTime(*mTime);
 
     std::vector<int> newIds;
     try {
         metadataService->extractMetaData(item, dirEntry, newIds);
+    } catch (const fs::filesystem_error& ex) {
+        // The entry can disappear between enumeration and metadata extraction.
+        // Skip just this item so a rescan can finish the rest of the directory.
+        const bool missing = autoscanDir && autoscanDir->isMissingEntry(dirEntry.path(), ex);
+        if (!missing)
+            throw;
+        log_debug("Skipping vanished import entry {}", ex.path1().c_str());
+        return false;
     } catch (const std::runtime_error& ex) {
+        // An update clears the old resources first. Never persist an item
+        // that failed before the metadata service added its primary resource.
+        const auto resources = item->getResourceCount();
+        if (!resources)
+            throw;
         log_error("updateSingleItem '{}' failed: {}", dirEntry.path().string(), EX(ex));
     }
     try {
@@ -955,6 +1007,7 @@ void ImportService::updateSingleItem(
     } catch (const std::runtime_error& ex) {
         log_error("updateSingleItem '{}' failed: {}", dirEntry.path().string(), EX(ex));
     }
+    return true;
 }
 
 bool ImportService::fillLayout(
@@ -969,13 +1022,27 @@ bool ImportService::fillLayout(
     for (auto&& [contPath, stateEntry] : stateCache->contentStateCache) {
         if (!stateEntry || stateEntry->getState() != ImportState::Created)
             continue;
+        // A rescan may have spent a long time extracting metadata for siblings.
+        // Do not create virtual containers for a source that has since disappeared.
+        const auto& object = stateEntry->getObject();
+        const bool watched = autoscanDir && autoscanDir->getScanMode() == AutoscanScanMode::INotify;
+        if (watched && object && object->getEntryType() == CdsEntryType::File) {
+            std::error_code error;
+            const bool regular = isRegularFile(contPath, error);
+            const bool missing = !regular && autoscanDir->isMissingEntry(contPath, error);
+            if (missing) {
+                content->removeObject(autoscanDir, object, contPath, false);
+                stateEntry->setObject(ImportState::Broken, nullptr);
+                continue;
+            }
+        }
         stateEntry->setState(ImportState::Loaded);
         const bool required = contPath == requiredPlaylist;
         if (fillSingleLayout(stateEntry, nullptr, stateEntry->getParentObject(), task, required ? deferredRemovals : std::nullopt) && required)
             complete = true;
 #ifdef HAVE_JS
-        if (stateEntry->getObject() && stateEntry->getObject()->isMediaItem()) {
-            for (int id : database->getRefObjects(stateEntry->getObject()->getID(), CdsEntryType::VirtualItem)) {
+        if (object && object->isMediaItem()) {
+            for (int id : database->getRefObjects(object->getID(), CdsEntryType::VirtualItem)) {
                 auto item = database->loadObject(id);
                 auto parent = item ? database->loadObject(item->getParentID()) : nullptr;
                 if (parent && parent->isSubClass(UPNP_CLASS_PLAYLIST_CONTAINER) && parent->getRefID() > CDS_ID_ROOT)
@@ -1049,6 +1116,12 @@ bool ImportService::fillSingleLayout(
                 log_debug("File ignored: {} autoscanDir={}, class={}, hasContent={}, mediaType={}", cdsObject->getLocation().string(), !!autoscanDir, cdsObject->getClass(), autoscanDir ? autoscanDir->hasContent(cdsObject->getClass()) : false, autoscanDir ? autoscanDir->getMediaType() : -2);
             }
 
+        } catch (const fs::filesystem_error& ex) {
+            const bool missing = autoscanDir && autoscanDir->isMissingEntry(cdsObject->getLocation(), ex);
+            if (missing)
+                log_debug("Skipping layout for missing file {}", ex.path1().c_str());
+            else
+                log_error("Failed to build item layout: {}", EX(ex));
         } catch (const std::runtime_error& ex) {
             log_error("{}", EX(ex));
         }

@@ -1158,7 +1158,7 @@ std::vector<std::shared_ptr<ConfigSetup>> ConfigDefinition::getImportOptions()
             YES),
         std::make_shared<ConfigStringSetup>(ConfigVal::IMPORT_NOMEDIA_FILE,
             "/import/attribute::nomedia-file", "config-import.html#confval-nomedia-file",
-            ".nomedia"),
+            DEFAULT_NOMEDIA_FILE),
         std::make_shared<ConfigEnumSetup<ImportMode>>(ConfigVal::IMPORT_LAYOUT_MODE,
             "/import/attribute::import-mode", "config-import.html#confval-import-mode",
             ImportMode::MediaTomb,

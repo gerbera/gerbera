@@ -41,6 +41,7 @@
 #include "util/timer.h"
 
 #include <string_view>
+#include <system_error>
 
 // forward declarations
 class CdsContainer;
@@ -132,6 +133,13 @@ public:
     /// @brief The location can only be set once!
     void setLocation(const fs::path& location);
     const fs::path& getLocation() const { return location; }
+
+    /// @brief Did a child disappear while the inotify root was still accessible?
+    bool isMissingEntry(const fs::path& path, const std::error_code& error) const;
+    bool isMissingEntry(const fs::path& path, const fs::filesystem_error& error) const
+    {
+        return path == error.path1() && isMissingEntry(path, error.code());
+    }
 
     void setScanMode(AutoscanScanMode mode) { this->mode = mode; }
     AutoscanScanMode getScanMode() const { return mode; }

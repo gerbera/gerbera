@@ -41,6 +41,7 @@
 #define DEFAULT_FALLBACK_CHARSET "US-ASCII"
 
 #define DEFAULT_CONFIG_NAME "config.xml"
+#define DEFAULT_NOMEDIA_FILE ".nomedia"
 #define DEFAULT_ACCOUNT_USER "gerbera"
 #define DEFAULT_ACCOUNT_PASSWORD "gerbera"
 #define ALIVE_INTERVAL_MIN 62 // seconds
