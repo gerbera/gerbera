@@ -69,6 +69,7 @@ class Server;
 class TaskProcessor;
 class UpdateManager;
 enum class AutoscanScanMode;
+enum class LayoutType;
 namespace Web {
 class SessionManager;
 }
@@ -355,7 +356,8 @@ protected:
         bool all);
     void cleanupTasks(const fs::path& path);
 
-    void scanDir(const std::shared_ptr<AutoscanDirectory>& dir, bool updateUI);
+    void stopAutoscan(const std::shared_ptr<AutoscanDirectory>& adir);
+    void initAutoscanLayout(const std::shared_ptr<AutoscanDirectory>& dir, LayoutType layoutType, const std::shared_ptr<ImportService>& previous = {});
     void _rescanDirectory(
         const std::shared_ptr<AutoscanDirectory>& adir,
         int containerID,

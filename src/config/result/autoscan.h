@@ -222,6 +222,9 @@ public:
     }
     unsigned int getActiveScanCount() const { return activeScanCount; }
 
+    /// @brief Preserve the scan identity and completed state across a web edit.
+    void copyScanIdentityTo(const std::shared_ptr<AutoscanDirectory>& copy) const;
+
     /// @brief copies all properties to another object
     void copyTo(const std::shared_ptr<AutoscanDirectory>& copy) const;
 

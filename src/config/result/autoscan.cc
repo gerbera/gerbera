@@ -323,25 +323,32 @@ ImportMode AutoscanDirectory::remapImportMode(const std::string& importMode)
     throw_std_runtime_error("Illegal importMode ({}) given to remapImportMode()", importMode);
 }
 
-void AutoscanDirectory::copyTo(const std::shared_ptr<AutoscanDirectory>& copy) const
+void AutoscanDirectory::copyScanIdentityTo(const std::shared_ptr<AutoscanDirectory>& copy) const
 {
     copy->location = location;
+    copy->persistentFlag = persistentFlag;
+    copy->setScanID(scanID);
+    copy->objectID = objectID;
+    copy->databaseID = databaseID;
+    copy->last_mod_previous_scan = last_mod_previous_scan;
+    copy->last_mod_current_scan = last_mod_previous_scan;
+    copy->containerMap = containerMap;
+    copy->containerLimits = containerLimits;
+}
+
+void AutoscanDirectory::copyTo(const std::shared_ptr<AutoscanDirectory>& copy) const
+{
+    copyScanIdentityTo(copy);
     copy->mode = mode;
     copy->recursive = recursive;
     copy->hidden = hidden;
     copy->followSymlinks = followSymlinks;
-    copy->persistentFlag = persistentFlag;
     copy->interval = interval;
     copy->taskCount = taskCount;
-    copy->scanID = scanID;
-    copy->objectID = objectID;
-    copy->databaseID = databaseID;
-    copy->last_mod_previous_scan = last_mod_previous_scan;
     copy->last_mod_current_scan = last_mod_current_scan;
     copy->timer_parameter = timer_parameter;
     copy->scanContent = scanContent;
     copy->mediaType = mediaType;
-    copy->containerMap = containerMap;
 }
 
 std::shared_ptr<Timer::Parameter> AutoscanDirectory::getTimerParameter() const

@@ -230,7 +230,8 @@ private:
     std::vector<UpnpMap> upnpMap;
 
     fs::path rootPath;
-    std::shared_ptr<AutoscanDirectory> autoscanDir;
+    // A scan owns its importer. Replacing the scan must release the old cache.
+    std::weak_ptr<AutoscanDirectory> scanOwner;
     std::map<AutoscanMediaMode, std::string> containerTypeMap;
     /// @brief cache for containers while creating new layout
     ContainerCache containerCache;
@@ -337,12 +338,11 @@ public:
     /// @brief initialise import service with runtime properties
     void run(
         std::shared_ptr<ContentManager> content,
-        std::shared_ptr<AutoscanDirectory> autoScan = {},
+        const std::shared_ptr<AutoscanDirectory>& autoScan = {},
         fs::path path = "");
 
-    /// @brief initialise layout generators
-
-    void initLayout(LayoutType layoutType);
+    /// @brief Initialise layout generators, reusing the same path's scripts on edit.
+    void initLayout(LayoutType layoutType, const std::shared_ptr<ImportService>& previous = {});
     /// @brief destroy layout generators
     void destroyLayout();
 

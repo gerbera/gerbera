@@ -92,8 +92,7 @@ void AutoscanInotify::threadProc()
 
                 lock.unlock();
 
-                if (!adir) {
-                    log_debug("Empty autoscan");
+                if (!adir || !adir->isValid()) {
                     lock.lock();
                     continue;
                 }

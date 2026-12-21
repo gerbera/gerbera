@@ -64,7 +64,7 @@ static void runAutoscanTask(const std::shared_ptr<ContentManager>& content,
         throw;
     }
 
-    if (adir && adir->updateLMT()) {
+    if (adir && adir->isValid() && adir->updateLMT()) {
         log_debug("Updating last_modified for autoscan directory {}", adir->getLocation().c_str());
         content->getContext()->getDatabase()->updateAutoscanDirectory(adir);
     }
