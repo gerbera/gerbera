@@ -36,6 +36,7 @@
 #include "js_functions.h" // API
 
 #include "cds/cds_objects.h"
+#include "config/result/autoscan.h"
 #include "content/content.h"
 #include "database/database.h"
 #include "exceptions.h"
@@ -219,6 +220,15 @@ duk_ret_t js_addCdsObject(duk_context* ctx)
         log_debug("object {} parent {}", cdsObj->getID(), parentId);
         duk_push_string(ctx, fmt::to_string(cdsObj->getID()).c_str());
         return 1;
+    } catch (const fs::filesystem_error& ex) {
+        // A single disappearing source can otherwise produce one error per virtual item.
+        const auto source = self->getProcessedObject();
+        const auto adir = source ? self->getContent()->findAutoscanDirectory(source->getLocation()) : nullptr;
+        const bool missing = adir && adir->isMissingEntry(source->getLocation(), ex);
+        if (!missing)
+            log_error("Error adding script item: {}", EX(ex));
+        else
+            log_debug("Skipping virtual item for missing source {}", ex.path1().c_str());
     } catch (const ServerShutdownException&) {
         log_warning("Aborting script execution due to server shutdown.");
         return duk_error(ctx, DUK_ERR_ERROR, "Aborting script execution due to server shutdown.\n");

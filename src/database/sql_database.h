@@ -63,6 +63,7 @@ enum class Operation;
 
 #define DBVERSION 32
 #define STRING_LIMIT "GRBMAX"
+#define SQL_ROW_EXISTS "SELECT 1 FROM {} WHERE {} LIMIT 1"
 
 #define INTERNAL_SETTINGS_TABLE "mt_internal_setting"
 
@@ -271,6 +272,7 @@ private:
 
     template <typename Column>
     static std::shared_ptr<CdsObject> createObjectFromColumns(const SQLRow& row);
+    /// @brief Return false only for an item deleted since its row was selected.
     bool loadObjectResources(const std::shared_ptr<CdsObject>& obj);
 
     std::shared_ptr<CdsObject> createObjectFromRow(const std::string& group, const std::unique_ptr<SQLRow>& row);

@@ -19,6 +19,8 @@
 #include "playlist_import_test.h"
 
 #ifdef HAVE_INOTIFY
+#include "config/config_definition.h"
+#include "content/import_service.h"
 #include "content/inotify/mt_inotify.h"
 #include <sys/inotify.h>
 #endif
@@ -29,13 +31,28 @@
 #include <climits>
 #include <cstdio>
 #include <gtest/gtest.h>
+#include <memory>
+#include <spdlog/sinks/ostream_sink.h>
+#include <spdlog/spdlog.h>
+#include <sstream>
 #include <unistd.h>
+#include <utility>
 
 #if defined(HAVE_INOTIFY) && defined(__linux__)
 
 class InotifyImportTest : public PlaylistImportTest,
                           public ::testing::WithParamInterface<std::string> {
 protected:
+    std::ostringstream errors;
+    std::shared_ptr<spdlog::logger> previousLogger;
+
+    void TearDown() override
+    {
+        PlaylistImportTest::TearDown();
+        if (previousLogger)
+            spdlog::set_default_logger(std::move(previousLogger));
+    }
+
     bool waitForMedia(const fs::path& path, const std::string& title)
     {
         return waitFor([&] {
@@ -330,20 +347,32 @@ TEST_P(InotifyImportTest, DelayedOldFileDeletionPreservesReplacementRenameAndHar
 
 TEST_P(InotifyImportTest, DeletedQueuedFilesDoNotLeaveStaleImportsAndLaterEventsRecover)
 {
+    // Capture worker errors before starting any server threads.
+    previousLogger = spdlog::default_logger();
+    auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(errors);
+    auto logger = std::make_shared<spdlog::logger>("queued-import", sink);
+    logger->set_level(spdlog::level::err);
+    spdlog::set_default_logger(std::move(logger));
+
     auto known = source / "known.wav";
+    auto moved = source / "moved-out.wav";
     auto immediate = source / "immediate.wav";
     auto vanished = source / "vanished.wav";
     auto replacement = source / "replacement.wav";
     auto sentinel = source / "queued-sentinel.wav";
     writeWave(known, "Initial recording");
+    const auto movedTitle = moved.stem().string();
+    writeWave(moved, movedTitle);
     start(GetParam(), "UTF-8", AutoscanScanMode::INotify);
     ASSERT_TRUE(waitForWatches({ source }));
     ASSERT_TRUE(waitForMedia(known, "Initial recording"));
+    ASSERT_TRUE(waitForMedia(moved, movedTitle));
     ASSERT_TRUE(drainEvents());
     auto adir = content->getAutoscanDirectory(source);
     ASSERT_NE(adir, nullptr);
     ASSERT_EQ(adir->getTaskCount(), 0);
 
+    const fs::directory_entry enumerated(moved);
     ASSERT_TRUE(withDeferredImports([&] {
         writeWave(immediate, "Immediately deleted");
         if (!fs::remove(immediate))
@@ -367,6 +396,11 @@ TEST_P(InotifyImportTest, DeletedQueuedFilesDoNotLeaveStaleImportsAndLaterEvents
         if (!fs::remove(known))
             return false;
 
+        writeWave(moved, "Pending update", 803);
+        if (!waitFor([&] { return hasQueuedImport(moved); }, "Queued update before move"))
+            return false;
+        fs::rename(moved, root / moved.filename());
+
         // Seeing this queued close proves preceding kernel events reached the
         // real handler while all their imports remain behind the worker barrier.
         writeWave(sentinel, "Deferred event barrier");
@@ -376,6 +410,12 @@ TEST_P(InotifyImportTest, DeletedQueuedFilesDoNotLeaveStaleImportsAndLaterEvents
     EXPECT_EQ(database->findObjectByPath(immediate, "", DbFileType::File), nullptr);
     EXPECT_EQ(database->findObjectByPath(vanished, "", DbFileType::File), nullptr);
     EXPECT_EQ(database->findObjectByPath(known, "", DbFileType::File), nullptr);
+    EXPECT_EQ(database->findObjectByPath(moved, UNUSED_CLIENT_GROUP, DbFileType::File), nullptr);
+
+    // A rescan may have enumerated the same entry before the move.
+    const auto [skip, item] = adir->getImportService()->createSingleItem(enumerated);
+    EXPECT_TRUE(skip);
+    EXPECT_EQ(item, nullptr);
     ASSERT_TRUE(waitForMedia(replacement, "Replacement recording"));
     EXPECT_EQ(readBytes(replacement), waveBytes("Replacement recording", 802));
     EXPECT_EQ(adir->getTaskCount(), 0);
@@ -387,6 +427,37 @@ TEST_P(InotifyImportTest, DeletedQueuedFilesDoNotLeaveStaleImportsAndLaterEvents
     ASSERT_TRUE(waitForMedia(later, "Later recording"));
     ASSERT_TRUE(drainEvents());
     EXPECT_EQ(adir->getTaskCount(), 0);
+    stop();
+    EXPECT_EQ(errors.str(), std::string {});
+}
+
+TEST_F(PlaylistImportTest, InotifyExclusionMarkerReconcilesFilesWithoutIndexingTheMarker)
+{
+    const auto directory = source / "Excluded";
+    const auto marker = directory / DEFAULT_NOMEDIA_FILE;
+    const auto track = directory / "inside.wav";
+    const auto later = directory / "child/later.wav";
+    writeWave(track, track.stem().string());
+    writeBytes(marker, {});
+    start(AutoscanDirectory::mapImportMode(ImportMode::Gerbera), DEFAULT_INTERNAL_CHARSET, AutoscanScanMode::INotify);
+    ASSERT_TRUE(waitForWatches({ source, directory }));
+    const auto indexed = [&](const fs::path& path) {
+        return database->findObjectByPath(path, UNUSED_CLIENT_GROUP, DbFileType::File) != nullptr;
+    };
+    writeWave(later, later.stem().string());
+    const auto sentinel = source / "visible.wav";
+    writeWave(sentinel, sentinel.stem().string());
+    ASSERT_TRUE(waitFor([&] { return indexed(sentinel) && importsIdle(); }, "Import outside excluded subtree"));
+    EXPECT_FALSE(indexed(track));
+    EXPECT_FALSE(indexed(later));
+    EXPECT_FALSE(indexed(marker));
+
+    ASSERT_TRUE(fs::remove(marker));
+    ASSERT_TRUE(waitFor([&] { return indexed(track) && indexed(later); }, "Files after marker removal"));
+    writeBytes(marker, {});
+    ASSERT_TRUE(waitFor([&] { return !indexed(track) && !indexed(later) && importsIdle(); }, "Recreated marker"));
+    EXPECT_FALSE(indexed(marker));
+    EXPECT_TRUE(indexed(sentinel));
 }
 
 TEST_P(InotifyImportTest, UnmonitorRemovesWatchAfterDirectoryIsDeleted)

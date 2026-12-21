@@ -1033,8 +1033,10 @@ std::shared_ptr<CdsObject> SQLDatabase::loadObject(
         auto row = res->nextRow();
         if (row) {
             auto result = createObjectFromRow(group, row);
-            commit("loadObject");
-            return result;
+            if (result) {
+                commit("loadObject");
+                return result;
+            }
         }
     }
     log_debug("sql_query = {}", loadSql);
@@ -1232,14 +1234,24 @@ std::vector<std::shared_ptr<CdsObject>> SQLDatabase::browse(BrowseParam& param)
 
     std::vector<std::shared_ptr<CdsObject>> result;
     std::vector<std::shared_ptr<CdsContainer>> containers;
+    std::unordered_set<int> removed;
     result.reserve(sqlResult->getNumRows());
     std::unique_ptr<SQLRow> row;
     while ((row = sqlResult->nextRow())) {
         auto obj = createObjectFromRow(param.getGroup(), row);
+        if (!obj) {
+            removed.insert(std::stoi(getCol(row, BrowseColumn::Id)));
+            continue;
+        }
         if (obj->isContainer()) {
             containers.push_back(std::static_pointer_cast<CdsContainer>(obj));
         }
         result.push_back(std::move(obj));
+    }
+
+    if (!removed.empty()) {
+        childCount = std::max(0, childCount - static_cast<int>(removed.size()));
+        param.setTotalMatches(childCount);
     }
 
     // update childCount fields of containers (query all containers in one batch)
@@ -1433,13 +1445,22 @@ std::vector<std::shared_ptr<CdsObject>> SQLDatabase::search(SearchParam& param, 
     commit("search 2");
 
     std::vector<std::shared_ptr<CdsObject>> result;
-    result.reserve(sqlResult->getNumRows());
+    std::unordered_set<int> removed;
+    const auto selected = sqlResult->getNumRows();
+    result.reserve(selected);
     std::unique_ptr<SQLRow> row;
     while ((row = sqlResult->nextRow())) {
-        result.push_back(createObjectFromSearchRow(param.getGroup(), row));
+        auto obj = createObjectFromSearchRow(param.getGroup(), row);
+        if (obj)
+            result.push_back(std::move(obj));
+        else
+            removed.insert(std::stoi(getCol(row, SearchColumn::Id)));
     }
 
-    if (static_cast<long long>(result.size()) < requestedCount) {
+    // A concurrent deletion can shorten a full page without making it the last page.
+    if (countMatches && !removed.empty())
+        param.setTotalMatches(std::max(0, param.getTotalMatches() - static_cast<int>(removed.size())));
+    if (static_cast<long long>(selected) < requestedCount) {
         param.setTotalMatches(startingIndex + result.size()); // make sure we do not report too many hits
     }
 
@@ -1842,8 +1863,19 @@ bool SQLDatabase::loadObjectResources(const std::shared_ptr<CdsObject>& obj)
     auto resources = retrieveResourcesForObject(obj->getID());
     if (resources.empty() && obj->getRefID() != CDS_ID_ROOT)
         resources = retrieveResourcesForObject(obj->getRefID());
-    if (resources.empty())
-        return false;
+    if (resources.empty()) {
+        if (!obj->isItem())
+            return true;
+        // Browse and Search fetch resources after selecting the matching rows.
+        // A concurrent removal can delete the item between those two reads.
+        const auto row = select(fmt::format(SQL_ROW_EXISTS,
+            browseColumnMapper->getTableName(),
+            browseColumnMapper->getClause(BrowseColumn::Id, obj->getID(), true)));
+        const bool removed = row && row->getNumRows() == 0;
+        if (removed)
+            return false;
+        throw DatabaseException(fmt::format("Media item {} ({}) has no resource", obj->getID(), obj->getTitle()), LINE_MESSAGE);
+    }
     obj->setResources(std::move(resources));
     return true;
 }
@@ -1872,7 +1904,9 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromRow(
     std::map<std::string, std::string> aux = URLUtils::dictDecode(auxdataStr);
     obj->setAuxData(aux);
 
-    const bool resourceZeroOk = loadObjectResources(obj);
+    const bool available = loadObjectResources(obj);
+    if (!available)
+        return {};
 
     obj->setVirtual(entryType == CdsEntryType::VirtualContainer || entryType == CdsEntryType::VirtualItem || entryType == CdsEntryType::ExternalUrl);
 
@@ -1896,9 +1930,6 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromRow(
             cont->setAutoscanType(AutoscanType::None);
         matchedType = true;
     } else if (obj->isItem()) {
-        if (!resourceZeroOk)
-            throw DatabaseException("tried to create object without at least one resource", LINE_MESSAGE);
-
         // set item properties
         auto item = std::static_pointer_cast<CdsItem>(obj);
         item->setMimeType(fallbackString(getCol(row, BrowseColumn::MimeType), getCol(row, BrowseColumn::RefMimeType)));
@@ -1944,14 +1975,13 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromSearchRow(const std::str
     if (!metaData.empty())
         obj->setMetaData(std::move(metaData));
 
-    const bool resourceZeroOk = loadObjectResources(obj);
+    const bool available = loadObjectResources(obj);
+    if (!available)
+        return {};
 
     obj->setLocation(getCol(row, SearchColumn::Location), entryType);
     if (obj->isItem()) {
         // set item properties
-        if (!resourceZeroOk)
-            throw DatabaseException("tried to create object without at least one resource", LINE_MESSAGE);
-
         auto item = std::static_pointer_cast<CdsItem>(obj);
         item->setMimeType(getCol(row, SearchColumn::MimeType));
 
@@ -2633,7 +2663,7 @@ void SQLDatabase::updateConfigValue(
     const std::string& status,
     const std::string& originalKey)
 {
-    auto res = select(fmt::format("SELECT 1 FROM {} WHERE {} LIMIT 1",
+    auto res = select(fmt::format(SQL_ROW_EXISTS,
         configColumnMapper->getTableName(),
         configColumnMapper->getClause(ConfigColumn::Item, quote(item), true)));
     if (!res || res->getNumRows() == 0) {
@@ -2786,7 +2816,7 @@ void SQLDatabase::savePlayStatus(const std::shared_ptr<ClientStatusDetail>& deta
         playstatusColumnMapper->getClause(PlaystatusColumn::Group, quote(detail->getGroup()), true),
         playstatusColumnMapper->getClause(PlaystatusColumn::ItemId, quote(detail->getItemId()), true),
     };
-    auto res = select(fmt::format("SELECT 1 FROM {} WHERE {} LIMIT 1",
+    auto res = select(fmt::format(SQL_ROW_EXISTS,
         playstatusColumnMapper->getTableName(),
         fmt::join(where, " AND ")));
     auto doUpdate = res && res->getNumRows() > 0;

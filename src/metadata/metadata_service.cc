@@ -156,7 +156,8 @@ bool MetadataService::extractMetaData(
     std::error_code ec;
     if (!isRegularFile(dirEnt, ec))
         throw_std_runtime_error("Not a file: {}", dirEnt.path().c_str());
-    auto filesize = getFileSize(dirEnt);
+    const auto filesize = getFileSize(dirEnt);
+    item->setSizeOnDisk(filesize);
 
     std::string mimetype = item->getMimeType();
 

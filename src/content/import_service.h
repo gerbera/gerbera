@@ -32,6 +32,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <tuple>
 #include <unordered_set>
 
@@ -231,7 +232,6 @@ private:
     fs::path rootPath;
     std::shared_ptr<AutoscanDirectory> autoscanDir;
     std::map<AutoscanMediaMode, std::string> containerTypeMap;
-    std::shared_ptr<StateCache> importStateCache;
     /// @brief cache for containers while creating new layout
     ContainerCache containerCache;
 
@@ -264,7 +264,11 @@ private:
     /// @brief build object titles based on location and upnpClass
     std::string makeTitle(const fs::path& objectPath, const std::string& upnpClass) const;
 
-    /// @brief read files from one folder depnending on settings
+    /// @brief Check the configured exclusion marker once per directory, including single-file events.
+    bool hasNoMediaFile(const fs::path& directory) const;
+    /// @brief Return no timestamp for an entry removed during an inotify import.
+    std::optional<std::chrono::seconds> importModifiedTime(const fs::directory_entry& entry) const;
+    /// @brief Read files from one folder according to the import settings.
     void readDir(const std::shared_ptr<StateCache>& stateCache, const fs::path& location, AutoScanSetting settings);
     /// @brief read single file (triggered by autoscan)
     void readFile(const std::shared_ptr<StateCache>& stateCache, const fs::path& location);
@@ -272,7 +276,8 @@ private:
     void createContainers(const std::shared_ptr<StateCache>& stateCache, int parentContainerId, AutoScanSetting& settings);
     /// @brief create items for all discovered files
     void createItems(const std::shared_ptr<StateCache>& stateCache, AutoScanSetting& settings);
-    void updateSingleItem(const fs::directory_entry& dirEntry, const std::shared_ptr<CdsItem>& item, const std::string& mimetype);
+    /// @return false if an inotify entry vanished before its resources could be read.
+    bool updateSingleItem(const fs::directory_entry& dirEntry, const std::shared_ptr<CdsItem>& item, const std::string& mimetype);
     /// @brief Run the item layout, optionally reconciling its existing virtual references.
     void processItemLayout(
         const std::shared_ptr<CdsObject>& object,
