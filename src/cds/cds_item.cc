@@ -87,9 +87,7 @@ void CdsItem::validate() const
     if (!regular) {
         if (ec == std::errc::no_such_file_or_directory)
             throw fs::filesystem_error("Item validation failed: missing file", location, ec);
-        if (ec)
-            throw_std_runtime_error("Item validation failed: file {} not found: {}", location.c_str(), ec.message());
-        throw_std_runtime_error("Item validation failed: file {} not found", location.c_str());
+        throw_std_runtime_error("Item validation failed: file {} not found{}", location.c_str(), ec ? ": " + ec.message() : "");
     }
 }
 
