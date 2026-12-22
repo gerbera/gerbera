@@ -1037,7 +1037,10 @@ endif()
 
 include(GNUInstallDirs)
 
-set(DEBIAN_EXTRA_FILES ${CMAKE_CURRENT_SOURCE_DIR}/scripts/debian/postinst)
+set(DEBIAN_EXTRA_FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripts/debian/postinst
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripts/debian/prerm
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripts/debian/postrm)
 
 if(BUILD_CHANGELOG)
     add_custom_command(

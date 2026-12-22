@@ -1,0 +1,52 @@
+#!/bin/sh
+# Gerbera - https://gerbera.io/
+#
+# debian/postrm - this file is part of Gerbera.
+#
+# Copyright (C) 2026 Gerbera Contributors
+#
+# Gerbera is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License version 2
+# as published by the Free Software Foundation.
+#
+# Gerbera is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# NU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with Gerbera.  If not, see <http://www.gnu.org/licenses/>.
+#
+# $Id$
+
+set -e
+
+case "$1" in
+    purge)
+        # Only with purge remove config and system group+user
+        rm -rf /etc/gerbera
+        
+        if getent passwd gerbera >/dev/null; then
+            # Removing system user gerbera.
+            deluser --quiet --system gerbera || true
+        fi
+        if getent group gerbera >/dev/null; then
+            # Removing system group gerbera.
+            delgroup --quiet --system gerbera >/dev/null || true
+        fi
+        ;;
+
+    remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+        # normal remove: reload systemd daemon
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload >/dev/null || true
+        fi
+        ;;
+
+    *)
+        echo "postrm called with unknown argument \`$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0
