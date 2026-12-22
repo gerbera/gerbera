@@ -8,6 +8,7 @@
 - Add selectable Gerbera and Techno container icon themes
 - Add static WPL and XSPF playlist import
 - Add ubuntu 26.10
+- Add uninstallation scripts for Debian
 - Allow ASX import headroom and avoid reverse DNS in diagnostics
 - Allow configuring cover art priority for audio and video
 - Allow multiple clients by ip
