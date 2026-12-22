@@ -460,6 +460,38 @@ TEST_F(PlaylistImportTest, InotifyExclusionMarkerReconcilesFilesWithoutIndexingT
     EXPECT_TRUE(indexed(sentinel));
 }
 
+TEST_P(InotifyImportTest, FileMovedDuringLayoutDoesNotLeaveEmptyArtist)
+{
+    const auto track = source / "layout-race.wav";
+    const auto moved = root / track.filename();
+    moveAtFirstReference = { track, moved };
+    start(GetParam(), DEFAULT_INTERNAL_CHARSET, AutoscanScanMode::INotify);
+    ASSERT_TRUE(waitForWatches({ source }));
+    ASSERT_TRUE(drainEvents());
+
+    const std::string artist = "TransientArtist";
+    const auto artistPath = fs::path("/Audio/Artists") / artist;
+    // Use the WAV INFO artist field instead of the title for this recording.
+    auto bytes = waveBytes(artist);
+    const auto name = bytes.find("INAM");
+    ASSERT_NE(name, std::string::npos);
+    bytes.replace(name, 4, "IART");
+    const auto staged = root / "incoming.wav";
+    writeBytes(staged, bytes);
+    fs::rename(staged, track);
+    ASSERT_TRUE(waitFor([&] { return fs::exists(moved); }, "Move at first virtual reference"));
+    ASSERT_TRUE(drainEvents());
+    EXPECT_EQ(database->findObjectByPath(track, UNUSED_CLIENT_GROUP, DbFileType::File), nullptr);
+    EXPECT_EQ(database->findObjectByPath(artistPath, UNUSED_CLIENT_GROUP, DbFileType::Virtual), nullptr);
+
+    // Reusing the same source must recreate the folder with a valid child.
+    fs::rename(moved, track);
+    ASSERT_TRUE(drainEvents());
+    const auto restored = database->findObjectByPath(artistPath, UNUSED_CLIENT_GROUP, DbFileType::Virtual);
+    ASSERT_NE(restored, nullptr);
+    EXPECT_FALSE(children(restored->getID()).empty());
+}
+
 TEST_P(InotifyImportTest, SwitchingToInotifyWatchesSubsequentChanges)
 {
     start(GetParam(), DEFAULT_INTERNAL_CHARSET, AutoscanScanMode::INotify);

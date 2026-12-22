@@ -254,6 +254,9 @@ public:
         const std::shared_ptr<CdsObject>& refItem,
         int rootId = CDS_ID_ROOT)
         = 0;
+    /// @brief Discard only empty folders created while laying out a vanished file.
+    virtual void discardEmptyLayoutContainers(const std::vector<std::shared_ptr<CdsContainer>>& created) = 0;
+
     // returns nullptr if file does not exist or is ignored due to configuration
     virtual std::shared_ptr<CdsObject> createObjectFromFile(
         const std::shared_ptr<AutoscanDirectory>& adir,

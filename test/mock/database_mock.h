@@ -94,6 +94,8 @@ public:
 
     std::unique_ptr<ChangedContainers> removeObjects(const std::unordered_set<int>& list, bool all = false) override { return {}; }
 
+    std::vector<int> removeEmptyLayoutContainers(const std::vector<std::shared_ptr<CdsContainer>>&) override { return {}; }
+
     std::shared_ptr<CdsObject> loadObjectByServiceID(const std::string& serviceID, const std::string& group) override { return {}; }
     std::vector<int> getServiceObjectIDs(char servicePrefix) override { return {}; }
 

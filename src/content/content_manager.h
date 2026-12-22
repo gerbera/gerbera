@@ -203,6 +203,9 @@ public:
         const std::shared_ptr<CdsObject>& refItem,
         int rootId = CDS_ID_ROOT) override;
 
+    /// @brief Discard only empty folders created while laying out a vanished file.
+    void discardEmptyLayoutContainers(const std::vector<std::shared_ptr<CdsContainer>>& created) override;
+
     /// @brief Adds a virtual container specified by parentID and title
     /// @param parentID the id of the parent.
     /// @param title the title of the container.

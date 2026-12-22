@@ -130,6 +130,8 @@ public:
     std::unique_ptr<ChangedContainers> removeObject(int objectID, const fs::path& path, bool all) override;
     std::unique_ptr<ChangedContainers> removeObjects(const std::unordered_set<int>& list, bool all = false) override;
 
+    std::vector<int> removeEmptyLayoutContainers(const std::vector<std::shared_ptr<CdsContainer>>& created) override;
+
     std::shared_ptr<CdsObject> loadObjectByServiceID(const std::string& serviceID, const std::string& group) override;
     std::vector<int> getServiceObjectIDs(char servicePrefix) override;
 
@@ -300,6 +302,7 @@ private:
 
     /* helper for removeObject(s) */
     void _removeObjects(std::unordered_set<int> objectIDs);
+    void deleteObjectRows(const std::vector<int>& ids);
     std::unique_ptr<ChangedContainers> _recursiveRemove(
         const std::unordered_set<int>& roots, const fs::path& path, bool all);
     std::unique_ptr<ChangedContainers> _purgeEmptyContainers(const ChangedContainers& maybeEmpty);

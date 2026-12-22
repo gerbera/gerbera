@@ -972,7 +972,7 @@ void SQLDatabase::updateLayoutTitles(const std::vector<std::shared_ptr<CdsObject
     if (objects.empty())
         return;
 
-    SqlAutoLock lock(sqlMutex);
+    std::scoped_lock lock(sqlMutex, objectWriteMutex);
     if (hasActiveTransaction())
         throw DatabaseException("Cannot update layout titles during an active database transaction", LINE_MESSAGE);
 
@@ -1701,6 +1701,7 @@ int SQLDatabase::createContainer(
         { BrowseColumn::RefId, (refID > CDS_ID_ROOT) ? quote(refID) : SQL_NULL },
     };
     beginTransaction("createContainer");
+    AutoLock lock(objectWriteMutex);
     Object2Table ot(std::move(dict), Operation::Insert, browseColumnMapper);
     int newId = exec(ot.sqlForInsert(nullptr), browseColumnMapper->mapQuoted(BrowseColumn::Id, true)); // get last id#
     log_debug("Created object row, id: {}", newId);
@@ -2246,7 +2247,7 @@ std::unordered_set<int> SQLDatabase::getUnreferencedObjects()
 
 /// @brief Keep each SQL IN list bounded, including lookups and empty-container cleanup.
 template <typename Range, typename Action>
-static void forEachRemovalBatch(const Range& ids, Action action)
+static void forEachRemovalBatch(const Range& ids, const Action& action)
 {
     std::vector<int> batch;
     batch.reserve(std::min<std::size_t>(ids.size(), MAX_REMOVE_SIZE));
@@ -2362,6 +2363,7 @@ void SQLDatabase::_removeObjects(std::unordered_set<int> objectIDs)
 
     beginTransaction(__func__);
     try {
+        AutoLock lock(objectWriteMutex);
         forEachRemovalBatch(objectIDs, [&](const std::vector<int>& batch) {
             auto result = select(fmt::format("{}({})", scanQuery, fmt::join(batch, SQL_ID_SEPARATOR)));
             if (!result)
@@ -2388,16 +2390,68 @@ void SQLDatabase::_removeObjects(std::unordered_set<int> objectIDs)
                 deleteRows(AUTOSCAN_TABLE, autoscanColMap.at(AutoscanColumn::Id).field, deleteAs);
         });
 
-        const auto fanArtId = identifier(EnumMapper::getAttributeName(ResourceAttribute::FANART_OBJ_ID));
-        forEachRemovalBatch(objectIDs, [&](const std::vector<int>& batch) {
-            deleteRows(CDS_OBJECT_TABLE, browseColMap.at(BrowseColumn::Id).field, batch);
-            del(RESOURCE_TABLE, fmt::format("{} IN ('{}')", fanArtId, fmt::join(batch, "','")), batch);
-        });
+        forEachRemovalBatch(objectIDs, [this](const std::vector<int>& batch) { deleteObjectRows(batch); });
         commit(__func__);
     } catch (...) {
         rollback(__func__);
         throw;
     }
+}
+
+void SQLDatabase::deleteObjectRows(const std::vector<int>& ids)
+{
+    deleteRows(CDS_OBJECT_TABLE, browseColMap.at(BrowseColumn::Id).field, ids);
+    const auto fanArtId = identifier(EnumMapper::getAttributeName(ResourceAttribute::FANART_OBJ_ID));
+    del(RESOURCE_TABLE, fmt::format("{} IN ('{}')", fanArtId, fmt::join(ids, "','")), ids);
+}
+
+std::vector<int> SQLDatabase::removeEmptyLayoutContainers(const std::vector<std::shared_ptr<CdsContainer>>& created)
+{
+    std::unordered_set<int> changed;
+    const auto& columns = browseColumnMapper;
+    const auto table = columns->tableQuoted();
+    const auto id = columns->mapQuoted(BrowseColumn::Id, true);
+    const auto parent = columns->mapQuoted(BrowseColumn::ParentId, true);
+    const auto ref = columns->mapQuoted(BrowseColumn::RefId, true);
+    const auto excluded = CdsObject::getFlag(ObjectFlag::PersistentContainer) | CdsObject::getFlag(ObjectFlag::PlaylistReference);
+
+    // Check both cascading links. Never recurse into an occupied container or
+    // climb above the folders this one layout actually created.
+    const auto query = [&](int objectId, int parentId) {
+        return fmt::format(
+            "SELECT {0}, {1} FROM {2} WHERE {3} = {12} AND {4} = {13} AND {5} = {6} AND {7} = {8} "
+            "AND {9} IS NULL AND NOT EXISTS (SELECT 1 FROM {2} WHERE {4} = {12} OR {9} = {12}) "
+            "AND NOT EXISTS (SELECT 1 FROM {10} WHERE {11} = {12})",
+            columns->mapQuoted(BrowseColumn::Location, true), columns->mapQuoted(BrowseColumn::Flags, true),
+            table, id, parent, columns->mapQuoted(BrowseColumn::EntryType, true), int(CdsEntryType::VirtualContainer),
+            columns->mapQuoted(BrowseColumn::Source, true), int(ObjectSource::Import), ref,
+            asColumnMapper->tableQuoted(), asColumnMapper->mapQuoted(ASColumn::ObjId, true), objectId, parentId);
+    };
+    beginTransaction(__func__);
+    try {
+        AutoLock lock(objectWriteMutex);
+        for (auto it = created.rbegin(); it != created.rend(); ++it) {
+            const auto& container = *it;
+            if (!container || IS_FORBIDDEN_CDS_ID(container->getID()))
+                continue;
+            const int objectId = container->getID();
+            const int parentId = container->getParentID();
+            auto result = select(query(objectId, parentId));
+            if (!result)
+                throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, CDS_OBJECT_TABLE), LINE_MESSAGE);
+            auto row = result->nextRow();
+            if (!row || (row->col_int(1, 0) & excluded) || row->col(0) != container->getLocation().string())
+                continue;
+            deleteObjectRows({ objectId });
+            changed.erase(objectId);
+            changed.insert(parentId);
+        }
+        commit(__func__);
+    } catch (...) {
+        rollback(__func__);
+        throw;
+    }
+    return { changed.begin(), changed.end() };
 }
 
 std::unique_ptr<Database::ChangedContainers> SQLDatabase::_purgeEmptyContainers(const ChangedContainers& maybeEmpty)

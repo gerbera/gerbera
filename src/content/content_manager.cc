@@ -1383,6 +1383,17 @@ std::pair<int, bool> ContentManager::addContainerTree(
     return result;
 }
 
+void ContentManager::discardEmptyLayoutContainers(const std::vector<std::shared_ptr<CdsContainer>>& created)
+{
+    const auto parents = database->removeEmptyLayoutContainers(created);
+    if (parents.empty())
+        return;
+
+    importService->clearCache();
+    session_manager->containerChangedUI(parents);
+    update_manager->containersChanged(parents);
+}
+
 void ContentManager::updateObject(const std::shared_ptr<CdsObject>& obj, bool sendUpdates)
 {
     obj->validate();

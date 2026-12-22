@@ -467,6 +467,42 @@ public:
     }
 };
 
+TEST_P(LayoutTitleUpdateTest, FailedLayoutPreservesRenamedAndSharedFolders)
+{
+    const int root = addContainer("Existing collection");
+    const int artist = addContainer("New artist", root);
+    const int album = addContainer("Incomplete album", artist);
+    const int occupied = addContainer("Occupied album", root);
+    const int pinned = addContainer("Persistent view", root);
+    const int modified = addContainer("Edited view", root);
+    const int renamed = addLayoutAlbum("Before interruption");
+    std::vector<std::shared_ptr<CdsContainer>> created;
+    for (int id : { artist, album, occupied, pinned, modified, renamed })
+        created.push_back(std::static_pointer_cast<CdsContainer>(database->loadObject(id)));
+
+    // Other writes can have taken place after the layout created these folders.
+    auto saved = database->loadObject(pinned);
+    saved->setFlag(ObjectFlag::PersistentContainer);
+    database->updateObject(saved, nullptr);
+    saved = database->loadObject(modified);
+    saved->setSource(ObjectSource::ImportModified);
+    database->updateObject(saved, nullptr);
+    const auto replacement = prepareAlbumRename(renamed, "Renamed during import");
+    database->updateLayoutTitles({ replacement });
+    const auto file = addFile(8);
+    const int reference = addReference(file, occupied, 1, false);
+
+    const auto parents = database->removeEmptyLayoutContainers(created);
+    EXPECT_EQ(parents, std::vector<int> { root });
+    EXPECT_THROW(database->loadObject(album), ObjectNotFoundException);
+    EXPECT_THROW(database->loadObject(artist), ObjectNotFoundException);
+    EXPECT_EQ(database->loadObject(reference)->getRefID(), file->getID());
+    EXPECT_NO_THROW(database->loadObject(pinned));
+    EXPECT_NO_THROW(database->loadObject(modified));
+    EXPECT_EQ(database->loadObject(renamed)->getLocation(), replacement->getLocation());
+    EXPECT_TRUE(database->removeEmptyLayoutContainers(created).empty());
+}
+
 TEST_P(LayoutTitleUpdateTest, LayoutTitleUpdateKeepsIdsAndPlaybackState)
 {
     auto file = addFile(1);

@@ -56,7 +56,10 @@
 #endif
 
 #include <algorithm>
+#include <exception>
+#include <optional>
 #include <regex>
+#include <utility>
 
 bool UpnpMap::checkValue(const std::string& op, const std::string& expect, const std::string& actual) const
 {
@@ -1030,6 +1033,14 @@ bool ImportService::updateSingleItem(
     return true;
 }
 
+/// @brief Distinguish a vanished source from an unavailable scan root or a read error.
+static bool isMissingLayoutSource(const std::shared_ptr<AutoscanDirectory>& adir, const fs::path& path)
+{
+    std::error_code error;
+    const bool regular = isRegularFile(path, error);
+    return !regular && adir->isMissingEntry(path, error);
+}
+
 bool ImportService::fillLayout(
     const std::shared_ptr<StateCache>& stateCache,
     const std::shared_ptr<GenericTask>& task,
@@ -1048,9 +1059,7 @@ bool ImportService::fillLayout(
         const auto& object = stateEntry->getObject();
         const bool watched = autoscanDir && autoscanDir->getScanMode() == AutoscanScanMode::INotify;
         if (watched && object && object->getEntryType() == CdsEntryType::File) {
-            std::error_code error;
-            const bool regular = isRegularFile(contPath, error);
-            const bool missing = !regular && autoscanDir->isMissingEntry(contPath, error);
+            const bool missing = isMissingLayoutSource(autoscanDir, contPath);
             if (missing) {
                 content->removeObject(autoscanDir, object, contPath, false);
                 stateEntry->setObject(ImportState::Broken, nullptr);
@@ -1151,6 +1160,10 @@ bool ImportService::fillSingleLayout(
     return false;
 }
 
+// The per-scan importer and ContentManager's shared container builder run
+// synchronously on the same thread. Keep nested layout calls independent.
+static thread_local std::optional<std::vector<std::shared_ptr<CdsContainer>>> layoutContainers;
+
 void ImportService::processItemLayout(
     const std::shared_ptr<CdsObject>& object,
     const std::shared_ptr<CdsContainer>& parent,
@@ -1163,7 +1176,31 @@ void ImportService::processItemLayout(
 
     auto refObjects = reconcileExisting ? database->getRefObjects(object->getID(), CdsEntryType::VirtualItem) : std::vector<int> {};
     log_debug("Updating layout {}", object->getLocation().c_str());
-    layout->processCdsObject(object, parent, rootPath, contentType, containerTypeMap, refObjects);
+    const auto adir = scanOwner.lock();
+    const bool watched = adir && adir->getScanMode() == AutoscanScanMode::INotify && object->getEntryType() == CdsEntryType::File;
+    auto previous = std::exchange(layoutContainers, std::nullopt);
+    if (watched)
+        layoutContainers.emplace();
+    auto finish = [&] {
+        auto created = std::exchange(layoutContainers, std::move(previous));
+        if (!created || created->empty())
+            return;
+        // A script can skip a vanished item without propagating an exception.
+        const bool missing = isMissingLayoutSource(adir, object->getLocation());
+        if (missing)
+            content->discardEmptyLayoutContainers(*created);
+    };
+    try {
+        layout->processCdsObject(object, parent, rootPath, contentType, containerTypeMap, refObjects);
+    } catch (...) {
+        try {
+            finish();
+        } catch (const std::exception& ex) {
+            log_error("Failed to clean up interrupted layout: {}", EX(ex));
+        }
+        throw;
+    }
+    finish();
 }
 
 void ImportService::refreshAudioLayout(const std::shared_ptr<CdsObject>& object, const std::shared_ptr<CdsContainer>& parent)
@@ -1652,10 +1689,12 @@ std::pair<int, bool> ImportService::addContainerTree(
                 auto cont = std::dynamic_pointer_cast<CdsContainer>(item);
                 cont->setVirtual(isVirtual);
                 log_debug("Creating container chain item {} virtual {}", subTree, cont->isVirtual());
-                if (database->addContainer(result, subTree, cont, &result)) {
+                const bool inserted = database->addContainer(result, subTree, cont, &result);
+                if (inserted)
                     createdIds.push_back(result);
-                }
                 auto container = std::dynamic_pointer_cast<CdsContainer>(database->loadObject(result));
+                if (inserted && isVirtual && layoutContainers)
+                    layoutContainers->push_back(container);
                 containerCache.set(subTree, container);
                 if (item->getMTime() > container->getMTime()) {
                     createdIds.push_back(result); // ensure update
