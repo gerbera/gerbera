@@ -62,8 +62,16 @@ endif()
 include(GoogleTest)
 gtest_discover_tests(
     testcontent DISCOVERY_TIMEOUT 60
+    TEST_LIST GRB_CONTENT_TESTS
     PROPERTIES
     TIMEOUT 240)
+
+if(WITH_INOTIFY AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_property(
+        DIRECTORY
+        APPEND
+        PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_LIST_DIR}/CTestManip.cmake)
+endif()
 
 if(WITH_JS
    AND WITH_INOTIFY
