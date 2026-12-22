@@ -193,21 +193,20 @@ jobs:
             export PKG_SUCCESS_ON_NOP=1
             set -- sudo git bash cmake gnu-make icu4c curl ffmpeg gcc14 ninja \
               pkg-config sqlite-3 libexif gnu-coreutils autoconf automake gnu-m4 libtool gnu-tar gzip bzip2
-            if pkg install "$@"; then
-              exit 0
-            fi
-
+            # Temporarily prefer the verified packages while static library builds
+            # hang with the current OmniOS toolchain (WavPack and JsonCpp).
             core="$PWD/.omnios-ips/core.p5p"
             extra="$PWD/.omnios-ips/extra.p5p"
-            if [ ! -s "$core" ] || [ ! -s "$extra" ]; then
-              echo 'OmniOS package installation failed and verified fallback archives are unavailable.' >&2
-              exit 1
+            if [ -s "$core" ] && [ -s "$extra" ]; then
+              # Keep the signed publishers and use the local catalogs for later pkg commands too.
+              pkg set-publisher -M '*' -O "$core" omnios
+              pkg set-publisher -M '*' -O "$extra" extra.omnios
+              pkg install --no-refresh "$@"
+            else
+              echo 'Verified OmniOS archives unavailable. Using the online publishers.'
+              pkg install "$@"
             fi
-            echo 'OmniOS package installation failed. Using the verified local IPS archives.'
-            # Keep the signed publishers and use the local catalogs for later pkg commands too.
-            pkg set-publisher -M '*' -O "$core" omnios
-            pkg set-publisher -M '*' -O "$extra" extra.omnios
-            pkg install --no-refresh "$@"
+            pkg list ooce/developer/cmake ooce/library/libuv
           run: |
             export GH_ACTIONS=y PKG_SUCCESS_ON_NOP=1
             scripts/sunos/build-solaris.sh
