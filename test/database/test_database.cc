@@ -33,6 +33,7 @@
 #include "database/sql_database.h"
 #include "database/sqlite3/sqlite_database.h"
 #include "exceptions.h"
+#include "metadata/metadata_enums.h"
 #include "sqlite_config_fake.h"
 #include "upnp/clients.h"
 #include "upnp/xml_builder.h"
@@ -51,6 +52,7 @@
 #include "util/url_utils.h"
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -59,6 +61,7 @@
 #include <pugixml.hpp>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -203,13 +206,13 @@ protected:
         return TestDatabaseFactory::createInstance(config, nullptr, nullptr, nullptr);
     }
 
-    std::shared_ptr<CdsItem> addFile(int number, bool video = false)
+    std::shared_ptr<CdsItem> addFile(int number, bool video = false, int parent = CDS_ID_FS_ROOT)
     {
         auto item = std::make_shared<CdsItem>(CdsEntryType::File);
         item->setTitle("Track " + std::to_string(number));
         item->setClass(video ? UPNP_CLASS_VIDEO_ITEM : UPNP_CLASS_MUSIC_TRACK);
-        item->setMimeType(video ? "video/mp4" : "audio/flac");
-        item->setParentID(CDS_ID_FS_ROOT);
+        item->setMimeType(video ? MIMETYPE_VIDEO_MP4 : MIMETYPE_FLAC);
+        item->setParentID(parent);
         item->setLocation(directory / (std::to_string(number) + (video ? ".mp4" : ".flac")), CdsEntryType::File);
         auto resource = std::make_shared<CdsResource>(ContentHandler::DEFAULT, ResourcePurpose::Content);
         resource->addAttribute(ResourceAttribute::PROTOCOLINFO, "http-get:*:" + item->getMimeType() + ":*");
@@ -218,10 +221,10 @@ protected:
         return item;
     }
 
-    int addContainer(const std::string& title)
+    int addContainer(const std::string& title, int parent = CDS_ID_ROOT)
     {
         auto container = std::make_shared<CdsContainer>(title);
-        container->setParentID(CDS_ID_ROOT);
+        container->setParentID(parent);
         container->setEntryType(CdsEntryType::VirtualContainer);
         database->addObject(container, nullptr);
         return container->getID();
@@ -269,6 +272,86 @@ protected:
     std::shared_ptr<Database> database;
     bool transactions {};
 };
+
+TEST_F(PlaylistDatabaseTest, RemovalCollectsNestedAlbumsBeforeDeletingLargeBatches)
+{
+    const int folder = addContainer("Moved tree");
+    const int nested = addContainer("Disc two", folder);
+    const auto first = addFile(1, false, folder);
+    const auto second = addFile(2, false, nested);
+    const auto keep = addFile(3);
+    const int playlist = addContainer("Shared playlist");
+    const int artist = addContainer("Removed artist");
+    const int album = addContainer("Removed album", artist);
+    const int shared = addContainer("Shared album");
+    addReference(second, album, 1, false);
+    addReference(second, shared, 1, false);
+    const int survivor = addReference(keep, shared, 2, false);
+    // Cross a batch boundary while the nested track still needs its parents.
+    for (int position = 1; position <= 1001; ++position)
+        addReference(first, playlist, position);
+
+    const auto changes = database->removeObject(folder, {}, false);
+    ASSERT_NE(changes, nullptr);
+    EXPECT_EQ(std::count(changes->upnp.begin(), changes->upnp.end(), shared), 1);
+    EXPECT_EQ(std::count(changes->upnp.begin(), changes->upnp.end(), album), 0);
+
+    for (int id : { folder, nested, first->getID(), second->getID(), playlist, artist, album })
+        EXPECT_THROW(database->loadObject(id), ObjectNotFoundException) << id;
+    EXPECT_EQ(database->getChildCounts({ shared }).at(shared), 1);
+    EXPECT_EQ(database->loadObject(survivor)->getRefID(), keep->getID());
+}
+
+TEST_F(PlaylistDatabaseTest, RemovingOverlappingRootsAlsoRemovesLooseItems)
+{
+    const int folder = addContainer("Overlapping scan");
+    const auto inside = addFile(4, false, folder);
+    const auto loose = addFile(5);
+    const int view = addContainer("Last references");
+    addReference(inside, view, 1, false);
+    addReference(loose, view, 2, false);
+
+    database->removeObjects({ folder, inside->getID(), loose->getID() });
+
+    for (int id : { folder, inside->getID(), loose->getID(), view })
+        EXPECT_THROW(database->loadObject(id), ObjectNotFoundException) << id;
+}
+
+TEST_F(PlaylistDatabaseTest, RemovingReferencesHonoursAllAndKeepsPersistentContainers)
+{
+    const auto file = addFile(6);
+    const int view = addContainer("Pinned view");
+    auto container = database->loadObject(view);
+    container->setFlag(ObjectFlag::PersistentContainer);
+    database->updateObject(container, nullptr);
+    const int first = addReference(file, view, 1);
+    const int second = addReference(file, view, 2);
+
+    database->removeObjects({ first }, false);
+    EXPECT_EQ(database->loadObject(second)->getRefID(), file->getID());
+    database->removeObjects({ second }, true);
+    EXPECT_THROW(database->loadObject(file->getID()), ObjectNotFoundException);
+    EXPECT_THROW(database->loadObject(second), ObjectNotFoundException);
+    EXPECT_NO_THROW(database->loadObject(view));
+}
+
+TEST_F(PlaylistDatabaseTest, RemovingManyVirtualItemsPurgesParentsAcrossBatchBoundaries)
+{
+    const auto file = addFile(7);
+    const int artist = addContainer("Artist with many albums");
+    std::unordered_set<int> references;
+    for (int i = 0; i < 1001; ++i) {
+        const int album = addContainer("Volume " + std::to_string(i), artist);
+        references.insert(addReference(file, album, 1, false));
+    }
+    ASSERT_EQ(references.size(), 1001U);
+
+    const auto changes = database->removeObjects(references);
+    ASSERT_NE(changes, nullptr);
+    EXPECT_THROW(database->loadObject(artist), ObjectNotFoundException);
+    EXPECT_NO_THROW(database->loadObject(file->getID()));
+    EXPECT_EQ(std::count(changes->ui.begin(), changes->ui.end(), CDS_ID_ROOT), 1);
+}
 
 TEST_F(PlaylistDatabaseTest, SearchPreservesStoredTimestamps)
 {

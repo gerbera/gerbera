@@ -62,6 +62,9 @@ enum class ObjectSource;
 enum class Operation;
 
 #define DBVERSION 32
+#define SQL_ID_SEPARATOR ","
+#define SQL_REMOVE_LOOP "There seems to be an infinite loop..."
+#define SQL_REMOVE_SELECT_ERROR "error selecting from {}"
 #define STRING_LIMIT "GRBMAX"
 #define SQL_ROW_EXISTS "SELECT 1 FROM {} WHERE {} LIMIT 1"
 
@@ -296,12 +299,9 @@ private:
         std::vector<std::shared_ptr<AddUpdateTable<CdsObject>>>& operations);
 
     /* helper for removeObject(s) */
-    void _removeObjects(const std::vector<std::int32_t>& objectIDs);
-
-    ChangedContainers _recursiveRemove(
-        const std::vector<std::int32_t>& items,
-        const std::vector<std::int32_t>& containers, bool all);
-
+    void _removeObjects(std::unordered_set<int> objectIDs);
+    std::unique_ptr<ChangedContainers> _recursiveRemove(
+        const std::unordered_set<int>& roots, const fs::path& path, bool all);
     std::unique_ptr<ChangedContainers> _purgeEmptyContainers(const ChangedContainers& maybeEmpty);
 
     /* helpers for autoscan */

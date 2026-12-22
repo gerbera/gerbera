@@ -58,6 +58,7 @@
 #include "util/url_utils.h"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 #define MAX_REMOVE_SIZE 1000
@@ -1089,7 +1090,7 @@ std::vector<int> SQLDatabase::getServiceObjectIDs(char servicePrefix)
     auto res = select(getSql);
     commit("getServiceObjectIDs");
     if (!res)
-        throw DatabaseException(fmt::format("error selecting from {}", CDS_OBJECT_TABLE), LINE_MESSAGE);
+        throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, CDS_OBJECT_TABLE), LINE_MESSAGE);
 
     std::vector<int> objectIDs;
     objectIDs.reserve(res->getNumRows());
@@ -1518,7 +1519,7 @@ std::vector<std::string> SQLDatabase::getMimeTypes()
     commit("getMimeTypes");
 
     if (!res)
-        throw DatabaseException(fmt::format("error selecting from {}", CDS_OBJECT_TABLE), LINE_MESSAGE);
+        throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, CDS_OBJECT_TABLE), LINE_MESSAGE);
 
     std::vector<std::string> arr;
     arr.reserve(res->getNumRows());
@@ -2171,7 +2172,7 @@ std::size_t SQLDatabase::getObjects(
         fmt::join(where, " AND "));
     auto res = select(getSql);
     if (!res)
-        throw DatabaseException(fmt::format("error selecting from {}", browseColumnMapper->getTableName()), LINE_MESSAGE);
+        throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, browseColumnMapper->getTableName()), LINE_MESSAGE);
 
     if (res->getNumRows() == 0)
         return 0;
@@ -2203,7 +2204,7 @@ std::vector<int> SQLDatabase::getRefObjects(
 
     auto res = select(getSql);
     if (!res)
-        throw DatabaseException(fmt::format("error selecting from {}", browseColumnMapper->getTableName()), LINE_MESSAGE);
+        throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, browseColumnMapper->getTableName()), LINE_MESSAGE);
 
     std::vector<int> result;
     if (res->getNumRows() == 0)
@@ -2230,7 +2231,7 @@ std::unordered_set<int> SQLDatabase::getUnreferencedObjects()
     log_debug("getSql {}", getSql);
     auto res = select(getSql);
     if (!res)
-        throw DatabaseException(fmt::format("error selecting from {}", table), LINE_MESSAGE);
+        throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, table), LINE_MESSAGE);
 
     std::unordered_set<int> ret;
     if (res->getNumRows() == 0)
@@ -2243,44 +2244,113 @@ std::unordered_set<int> SQLDatabase::getUnreferencedObjects()
     return ret;
 }
 
-std::unique_ptr<Database::ChangedContainers> SQLDatabase::removeObjects(const std::unordered_set<int>& list, bool all)
+/// @brief Keep each SQL IN list bounded, including lookups and empty-container cleanup.
+template <typename Range, typename Action>
+static void forEachRemovalBatch(const Range& ids, Action action)
 {
-    std::size_t count = list.size();
-    if (count == 0)
-        return nullptr;
-
-    auto it = std::find_if(list.begin(), list.end(), IS_FORBIDDEN_CDS_ID);
-    if (it != list.end()) {
-        throw DatabaseException(fmt::format("Tried to delete a forbidden ID ({})", *it), LINE_MESSAGE);
+    std::vector<int> batch;
+    batch.reserve(std::min<std::size_t>(ids.size(), MAX_REMOVE_SIZE));
+    for (int id : ids) {
+        batch.push_back(id);
+        if (batch.size() == MAX_REMOVE_SIZE) {
+            action(batch);
+            batch.clear();
+        }
     }
-
-    auto res = select(fmt::format("SELECT {0}, {1} FROM {2} WHERE {0} IN ({3})",
-        browseColumnMapper->mapQuoted(BrowseColumn::Id, true),
-        browseColumnMapper->mapQuoted(BrowseColumn::ObjectType, true),
-        browseColumnMapper->getTableName(),
-        fmt::join(list, ",")));
-    if (!res)
-        throw DatabaseException(fmt::format("error selecting from {}", CDS_OBJECT_TABLE), LINE_MESSAGE);
-
-    std::vector<std::int32_t> items;
-    std::vector<std::int32_t> containers;
-    std::unique_ptr<SQLRow> row;
-    while ((row = res->nextRow())) {
-        const std::int32_t objectID = row->col_int(0, INVALID_OBJECT_ID);
-        const int objectType = row->col_int(1, 0);
-        if (IS_CDS_CONTAINER(objectType))
-            containers.push_back(objectID);
-        else
-            items.push_back(objectID);
-    }
-
-    auto rr = _recursiveRemove(items, containers, all);
-    return _purgeEmptyContainers(rr);
+    if (!batch.empty())
+        action(batch);
 }
 
-void SQLDatabase::_removeObjects(const std::vector<std::int32_t>& objectIDs)
+std::unique_ptr<Database::ChangedContainers> SQLDatabase::removeObjects(const std::unordered_set<int>& list, bool all)
 {
-    auto sel = fmt::format("SELECT {}, {}, {} FROM {} JOIN {} ON {} = {} WHERE {} IN ({})",
+    return _recursiveRemove(list, {}, all);
+}
+
+std::unique_ptr<Database::ChangedContainers> SQLDatabase::removeObject(int objectID, const fs::path& path, bool all)
+{
+    return _recursiveRemove({ objectID }, path, all);
+}
+
+std::unique_ptr<Database::ChangedContainers> SQLDatabase::_recursiveRemove(
+    const std::unordered_set<int>& roots, const fs::path& path, bool all)
+{
+    const auto forbidden = std::find_if(roots.begin(), roots.end(), IS_FORBIDDEN_CDS_ID);
+    if (forbidden != roots.end())
+        throw DatabaseException(fmt::format("Tried to delete a forbidden ID ({})", *forbidden), LINE_MESSAGE);
+
+    ChangedContainers changed;
+    std::unordered_set<int> removeIds;
+    std::vector<int> containers;
+    std::vector<int> items;
+    std::vector<int> originals;
+    const auto columns = fmt::format("SELECT {}, {}, {}, {} FROM {} WHERE ",
+        browseColumnMapper->mapQuoted(BrowseColumn::Id, true),
+        browseColumnMapper->mapQuoted(BrowseColumn::ParentId, true),
+        browseColumnMapper->mapQuoted(BrowseColumn::ObjectType, true),
+        browseColumnMapper->mapQuoted(BrowseColumn::RefId, true),
+        browseColumnMapper->getTableName());
+
+    // Discover the entire tree before any DELETE can cascade to a later batch.
+    // A recursive scan may have listed both a directory and some of its children.
+    auto collect = [&](const std::vector<int>& ids, BrowseColumn match, bool followReferences = false) {
+        const auto key = browseColumnMapper->mapQuoted(match, true);
+        forEachRemovalBatch(ids, [&](const std::vector<int>& batch) {
+            auto result = select(fmt::format("{}{} IN ({})", columns, key, fmt::join(batch, SQL_ID_SEPARATOR)));
+            if (!result)
+                throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, CDS_OBJECT_TABLE), LINE_MESSAGE);
+
+            std::unique_ptr<SQLRow> row;
+            while ((row = result->nextRow())) {
+                const int id = row->col_int(0, INVALID_OBJECT_ID);
+                const bool added = removeIds.insert(id).second;
+                if (!added)
+                    continue;
+
+                const int parent = row->col_int(1, INVALID_OBJECT_ID);
+                const int type = row->col_int(2, 0);
+                if (match != BrowseColumn::ParentId) {
+                    auto& parents = IS_CDS_CONTAINER(type) ? changed.ui : changed.upnp;
+                    parents.push_back(parent);
+                }
+                if (match == BrowseColumn::RefId)
+                    continue;
+                if (IS_CDS_CONTAINER(type)) {
+                    containers.push_back(id);
+                } else {
+                    items.push_back(id);
+                    const int refId = row->col_int(3, INVALID_OBJECT_ID);
+                    if (followReferences && !IS_FORBIDDEN_CDS_ID(refId))
+                        originals.push_back(refId);
+                }
+            }
+        });
+    };
+
+    collect({ roots.begin(), roots.end() }, BrowseColumn::Id, all);
+    if (removeIds.empty())
+        return nullptr;
+    int depth = 0;
+    while (!containers.empty() || !originals.empty()) {
+        if (++depth > MAX_REMOVE_RECURSION)
+            throw DatabaseException(SQL_REMOVE_LOOP, LINE_MESSAGE);
+        auto level = std::exchange(containers, {});
+        auto sources = std::exchange(originals, {});
+        collect(level, BrowseColumn::ParentId, all);
+        collect(sources, BrowseColumn::Id);
+    }
+    collect(items, BrowseColumn::RefId);
+
+    _removeObjects(std::move(removeIds));
+    if (!path.empty())
+        del(RESOURCE_TABLE, fmt::format("{} = {}", identifier(EnumMapper::getAttributeName(ResourceAttribute::RESOURCE_FILE)), quote(path.string())), {});
+    return _purgeEmptyContainers(changed);
+}
+
+void SQLDatabase::_removeObjects(std::unordered_set<int> objectIDs)
+{
+    // Detach persistent scans in every batch before deleting any parent. A delete
+    // cascades to its children even if they are scheduled for a later batch.
+    const auto scanQuery = fmt::format("SELECT {}, {}, {} FROM {} JOIN {} ON {} = {} WHERE {} IN ",
         asColumnMapper->mapQuoted(ASColumn::Id),
         asColumnMapper->mapQuoted(ASColumn::Persistent),
         browseColumnMapper->mapQuoted(BrowseColumn::Location),
@@ -2288,217 +2358,51 @@ void SQLDatabase::_removeObjects(const std::vector<std::int32_t>& objectIDs)
         browseColumnMapper->tableQuoted(),
         browseColumnMapper->mapQuoted(BrowseColumn::Id),
         asColumnMapper->mapQuoted(ASColumn::ObjId),
-        browseColumnMapper->mapQuoted(BrowseColumn::Id),
-        fmt::join(objectIDs, ","));
-    log_debug("{}", sel);
+        browseColumnMapper->mapQuoted(BrowseColumn::Id));
 
-    beginTransaction("_removeObjects");
-    auto res = select(sel);
-    if (res) {
-        log_debug("relevant autoscans!");
-        std::vector<int> deleteAs;
-        std::unique_ptr<SQLRow> row;
-        while ((row = res->nextRow())) {
-            const int colId = row->col_int(0, INVALID_OBJECT_ID); // ASColumn::id
-            bool persistent = remapBool(row->col_int(1, 0));
-            if (persistent) {
-                auto location = row->col(2);
-                auto fields = std::map<AutoscanColumn, std::string> {
-                    { AutoscanColumn::Id, quote(colId) },
-                    { AutoscanColumn::ObjId, SQL_NULL },
-                    { AutoscanColumn::Location, quote(location) },
-                };
-                Autoscan2Table at(fields, Operation::Update, autoscanColumnMapper);
-                execOnTable(AUTOSCAN_TABLE, at.sqlForUpdate(nullptr), colId);
-            } else {
-                deleteAs.push_back(colId);
-            }
-            log_debug("relevant autoscan: {}; persistent: {}", colId, persistent);
-        }
+    beginTransaction(__func__);
+    try {
+        forEachRemovalBatch(objectIDs, [&](const std::vector<int>& batch) {
+            auto result = select(fmt::format("{}({})", scanQuery, fmt::join(batch, SQL_ID_SEPARATOR)));
+            if (!result)
+                throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, AUTOSCAN_TABLE), LINE_MESSAGE);
 
-        if (!deleteAs.empty()) {
-            deleteRows(AUTOSCAN_TABLE, "id", deleteAs);
-            log_debug("deleting autoscans: {}", fmt::to_string(fmt::join(deleteAs, ", ")));
-        }
-    }
-
-    deleteRows(CDS_OBJECT_TABLE, "id", objectIDs);
-    del(RESOURCE_TABLE, fmt::format("{} IN ('{}')", identifier(EnumMapper::getAttributeName(ResourceAttribute::FANART_OBJ_ID)), fmt::join(objectIDs, "','")), objectIDs);
-    commit("_removeObjects");
-}
-
-std::unique_ptr<Database::ChangedContainers> SQLDatabase::removeObject(int objectID, const fs::path& path, bool all)
-{
-    auto res = select(fmt::format("SELECT {}, {} FROM {} WHERE {} LIMIT 1",
-        browseColumnMapper->mapQuoted(BrowseColumn::ObjectType, true),
-        browseColumnMapper->mapQuoted(BrowseColumn::RefId, true),
-        browseColumnMapper->getTableName(),
-        browseColumnMapper->getClause(BrowseColumn::Id, objectID, true)));
-    if (!res)
-        return nullptr;
-
-    auto row = res->nextRow();
-    if (!row)
-        return nullptr;
-
-    const int objectType = row->col_int(0, 0);
-    bool isContainer = IS_CDS_CONTAINER(objectType);
-    log_vdebug("Removing {} from {}", row->col(2), row->col(3));
-    if (all && !isContainer) {
-        if (!row->isNullOrEmpty(1)) {
-            const int refId = row->col_int(1, INVALID_OBJECT_ID);
-            if (!IS_FORBIDDEN_CDS_ID(refId))
-                objectID = refId;
-        }
-    }
-    if (IS_FORBIDDEN_CDS_ID(objectID))
-        throw DatabaseException(fmt::format("Tried to delete a forbidden ID ({})", objectID), LINE_MESSAGE);
-    std::vector<std::int32_t> itemIds;
-    std::vector<std::int32_t> containerIds;
-    if (isContainer) {
-        containerIds.push_back(objectID);
-    } else {
-        itemIds.push_back(objectID);
-    }
-    auto changedContainers = _recursiveRemove(itemIds, containerIds, all);
-    if (!path.empty())
-        del(RESOURCE_TABLE, fmt::format("{} = {}", identifier(EnumMapper::getAttributeName(ResourceAttribute::RESOURCE_FILE)), quote(path.string())), {});
-    return _purgeEmptyContainers(changedContainers);
-}
-
-Database::ChangedContainers SQLDatabase::_recursiveRemove(
-    const std::vector<std::int32_t>& items,
-    const std::vector<std::int32_t>& containers,
-    bool all)
-{
-    log_debug("start");
-
-    ChangedContainers changedContainers;
-
-    std::shared_ptr<SQLResult> res;
-    std::unique_ptr<SQLRow> row;
-
-    auto itemIds = std::vector(items);
-    auto containerIds = std::vector(containers);
-    auto parentIds = std::vector(items);
-    auto removeIds = std::vector(containers);
-
-    // select statements
-    auto parentSql = fmt::format("SELECT DISTINCT {} FROM {} WHERE {} IN",
-        browseColumnMapper->mapQuoted(BrowseColumn::ParentId, true),
-        browseColumnMapper->getTableName(),
-        browseColumnMapper->mapQuoted(BrowseColumn::Id, true));
-    auto itemSql = fmt::format("SELECT DISTINCT {}, {} FROM {} WHERE {} IN",
-        browseColumnMapper->mapQuoted(BrowseColumn::Id, true),
-        browseColumnMapper->mapQuoted(BrowseColumn::ParentId, true),
-        browseColumnMapper->getTableName(),
-        browseColumnMapper->mapQuoted(BrowseColumn::RefId, true));
-    auto containersSql = all //
-        ? fmt::format("SELECT DISTINCT {}, {}, {} FROM {} WHERE {} IN",
-              browseColumnMapper->mapQuoted(BrowseColumn::Id, true),
-              browseColumnMapper->mapQuoted(BrowseColumn::ObjectType, true),
-              browseColumnMapper->mapQuoted(BrowseColumn::RefId, true),
-              browseColumnMapper->getTableName(),
-              browseColumnMapper->mapQuoted(BrowseColumn::ParentId, true)) //
-        : fmt::format("SELECT DISTINCT {}, {} FROM {} WHERE {} IN",
-              browseColumnMapper->mapQuoted(BrowseColumn::Id, true),
-              browseColumnMapper->mapQuoted(BrowseColumn::ObjectType, true),
-              browseColumnMapper->getTableName(),
-              browseColumnMapper->mapQuoted(BrowseColumn::ParentId, true));
-
-    // collect container for update signals
-    if (!containers.empty()) {
-        std::copy(containers.begin(), containers.end(), std::back_inserter(parentIds));
-        auto sql = fmt::format("{} ({})", parentSql, fmt::join(parentIds, ","));
-        res = select(sql);
-        if (!res)
-            throw DatabaseException(fmt::format("Sql error: {}", sql), LINE_MESSAGE);
-        parentIds.clear();
-        while ((row = res->nextRow())) {
-            changedContainers.ui.push_back(row->col_int(0, INVALID_OBJECT_ID));
-        }
-    }
-
-    int count = 0;
-    while (!itemIds.empty() || !parentIds.empty() || !containerIds.empty()) {
-        // collect child entries
-        if (!parentIds.empty()) {
-            // add ids to remove
-            std::copy(parentIds.begin(), parentIds.end(), std::back_inserter(removeIds));
-            auto sql = fmt::format("{} ({})", parentSql, fmt::join(parentIds, ","));
-            res = select(sql);
-            if (!res)
-                throw DatabaseException(fmt::format("Sql error: {}", sql), LINE_MESSAGE);
-            parentIds.clear();
-            while ((row = res->nextRow())) {
-                changedContainers.upnp.push_back(row->col_int(0, INVALID_OBJECT_ID));
-            }
-        }
-
-        // collect entries
-        if (!itemIds.empty()) {
-            auto sql = fmt::format("{} ({})", itemSql, fmt::join(itemIds, ","));
-            res = select(sql);
-            if (!res)
-                throw DatabaseException(fmt::format("Sql error: {}", sql), LINE_MESSAGE);
-            itemIds.clear();
-            while ((row = res->nextRow())) {
-                removeIds.push_back(row->col_int(0, INVALID_OBJECT_ID));
-                changedContainers.upnp.push_back(row->col_int(1, INVALID_OBJECT_ID));
-            }
-        }
-
-        // collect entries in container
-        if (!containerIds.empty()) {
-            auto sql = fmt::format("{} ({})", containersSql, fmt::join(containerIds, ","));
-            res = select(sql);
-            if (!res)
-                throw DatabaseException(fmt::format("Sql error: {}", sql), LINE_MESSAGE);
-            containerIds.clear();
-            while ((row = res->nextRow())) {
-                const int objId = row->col_int(0, INVALID_OBJECT_ID);
-                const int objType = row->col_int(1, 0);
-                if (IS_CDS_CONTAINER(objType)) {
-                    containerIds.push_back(objId);
-                    removeIds.push_back(objId);
+            std::vector<int> deleteAs;
+            std::unique_ptr<SQLRow> row;
+            while ((row = result->nextRow())) {
+                const int scanId = row->col_int(0, INVALID_OBJECT_ID);
+                const bool persistent = remapBool(row->col_int(1, 0));
+                if (persistent) {
+                    auto fields = std::map<AutoscanColumn, std::string> {
+                        { AutoscanColumn::Id, quote(scanId) },
+                        { AutoscanColumn::ObjId, SQL_NULL },
+                        { AutoscanColumn::Location, quote(row->col(2)) },
+                    };
+                    Autoscan2Table at(fields, Operation::Update, autoscanColumnMapper);
+                    execOnTable(AUTOSCAN_TABLE, at.sqlForUpdate(nullptr), scanId);
                 } else {
-                    if (all) {
-                        if (!row->isNullOrEmpty(2)) {
-                            const std::int32_t refId = row->col_int(2, INVALID_OBJECT_ID);
-                            parentIds.push_back(refId);
-                            itemIds.push_back(refId);
-                            removeIds.push_back(refId);
-                        } else {
-                            removeIds.push_back(objId);
-                            itemIds.push_back(objId);
-                        }
-                    } else {
-                        removeIds.push_back(objId);
-                        itemIds.push_back(objId);
-                    }
+                    deleteAs.push_back(scanId);
                 }
             }
-        }
+            if (!deleteAs.empty())
+                deleteRows(AUTOSCAN_TABLE, autoscanColMap.at(AutoscanColumn::Id).field, deleteAs);
+        });
 
-        // remove entries found
-        if (removeIds.size() > MAX_REMOVE_SIZE) {
-            _removeObjects(removeIds);
-            removeIds.clear();
-        }
-
-        if (count++ > MAX_REMOVE_RECURSION)
-            throw DatabaseException("There seems to be an infinite loop...", LINE_MESSAGE);
+        const auto fanArtId = identifier(EnumMapper::getAttributeName(ResourceAttribute::FANART_OBJ_ID));
+        forEachRemovalBatch(objectIDs, [&](const std::vector<int>& batch) {
+            deleteRows(CDS_OBJECT_TABLE, browseColMap.at(BrowseColumn::Id).field, batch);
+            del(RESOURCE_TABLE, fmt::format("{} IN ('{}')", fanArtId, fmt::join(batch, "','")), batch);
+        });
+        commit(__func__);
+    } catch (...) {
+        rollback(__func__);
+        throw;
     }
-
-    if (!removeIds.empty())
-        _removeObjects(removeIds);
-    log_debug("end");
-    return changedContainers;
 }
 
 std::unique_ptr<Database::ChangedContainers> SQLDatabase::_purgeEmptyContainers(const ChangedContainers& maybeEmpty)
 {
-    log_debug("start upnp: {}; ui: {}", fmt::to_string(fmt::join(maybeEmpty.upnp, ",")), fmt::to_string(fmt::join(maybeEmpty.ui, ",")));
+    log_debug("Checking {} UPnP and {} UI container changes", maybeEmpty.upnp.size(), maybeEmpty.ui.size());
     auto changedContainers = std::make_unique<ChangedContainers>();
     if (maybeEmpty.upnp.empty() && maybeEmpty.ui.empty())
         return changedContainers;
@@ -2532,88 +2436,52 @@ std::unique_ptr<Database::ChangedContainers> SQLDatabase::_purgeEmptyContainers(
         pcm.mapQuoted(BrowseColumn::RefId),
         pcm.getClause(BrowseColumn::ObjectType, quote(OBJECT_TYPE_CONTAINER)));
 
-    std::vector<std::int32_t> del;
-    std::unique_ptr<SQLRow> row;
+    const auto persistent = CdsObject::getFlag(ObjectFlag::PersistentContainer);
+    std::unordered_set<int> ui(maybeEmpty.ui.begin(), maybeEmpty.ui.end());
+    auto pending = ui;
+    pending.insert(maybeEmpty.upnp.begin(), maybeEmpty.upnp.end());
+    std::unordered_set<int> retained;
+    int depth = 0;
+    while (!pending.empty()) {
+        if (++depth > MAX_REMOVE_RECURSION)
+            throw DatabaseException(SQL_REMOVE_LOOP, LINE_MESSAGE);
 
-    auto selUi = std::vector(maybeEmpty.ui);
-    auto selUpnp = std::vector(maybeEmpty.upnp);
+        std::unordered_set<int> empty;
+        std::unordered_set<int> parents;
+        forEachRemovalBatch(pending, [&](const std::vector<int>& batch) {
+            auto sql = fmt::format("{} IN ({}) GROUP BY {}", selectSql, fmt::join(batch, SQL_ID_SEPARATOR), pcm.mapQuoted(BrowseColumn::Id));
+            auto result = select(sql);
+            if (!result)
+                throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, CDS_OBJECT_TABLE), LINE_MESSAGE);
 
-    bool again;
-    int count = 0;
-    static const auto OBJECT_FLAG_PERSISTENT_CONTAINER = CdsObject::getFlag(ObjectFlag::PersistentContainer);
-    do {
-        again = false;
-
-        // find deletable containers for upnp
-        if (!selUpnp.empty()) {
-            auto sql = fmt::format("{} IN ({}) GROUP BY {}", selectSql, fmt::join(selUpnp, ","), pcm.mapQuoted(BrowseColumn::Id));
-            log_debug("upnp-sql: {}", sql);
-            std::shared_ptr<SQLResult> res = select(sql);
-            selUpnp.clear();
-            if (!res)
-                throw DatabaseException(fmt::format("error selecting from {}", CDS_OBJECT_TABLE), LINE_MESSAGE);
-            while ((row = res->nextRow())) {
+            std::unique_ptr<SQLRow> row;
+            while ((row = result->nextRow())) {
+                const int id = row->col_int(0, INVALID_OBJECT_ID);
+                const int children = row->col_int(1, 0);
                 const int flags = row->col_int(3, 0);
-                if (flags & OBJECT_FLAG_PERSISTENT_CONTAINER)
-                    changedContainers->upnp.push_back(row->col_int(0, INVALID_OBJECT_ID));
-                else if (row->col(1) == "0") {
-                    del.push_back(row->col_int(0, INVALID_OBJECT_ID));
-                    selUi.push_back(row->col_int(2, INVALID_OBJECT_ID));
+                if (children || (flags & persistent) || IS_FORBIDDEN_CDS_ID(id)) {
+                    retained.insert(id);
                 } else {
-                    selUpnp.push_back(row->col_int(0, INVALID_OBJECT_ID));
+                    empty.insert(id);
+                    parents.insert(row->col_int(2, INVALID_OBJECT_ID));
+                    retained.erase(id);
                 }
             }
-        }
+        });
 
-        // find deletable containers from ui
-        if (!selUi.empty()) {
-            auto sql = fmt::format("{} IN ({}) GROUP BY {}", selectSql, fmt::join(selUi, ","), pcm.mapQuoted(BrowseColumn::Id));
-            log_debug("ui-sql: {}", sql);
-            std::shared_ptr<SQLResult> res = select(sql);
-            selUi.clear();
-            if (!res)
-                throw DatabaseException(fmt::format("error selecting from {}", CDS_OBJECT_TABLE), LINE_MESSAGE);
-            while ((row = res->nextRow())) {
-                const int flags = row->col_int(3, 0);
-                if (flags & OBJECT_FLAG_PERSISTENT_CONTAINER) {
-                    changedContainers->ui.push_back(row->col_int(0, INVALID_OBJECT_ID));
-                    changedContainers->upnp.push_back(row->col_int(0, INVALID_OBJECT_ID));
-                } else if (row->col(1) == "0") {
-                    del.push_back(row->col_int(0, INVALID_OBJECT_ID));
-                    selUi.push_back(row->col_int(2, INVALID_OBJECT_ID));
-                } else {
-                    selUi.push_back(row->col_int(0, INVALID_OBJECT_ID));
-                }
-            }
-        }
-
-        // delete everything
-        log_vdebug("selecting: {}; removing: {}", selectSql, fmt::join(del, ","));
-        if (!del.empty()) {
-            _removeObjects(del);
-            del.clear();
-            if (!selUi.empty() || !selUpnp.empty())
-                again = true;
-        }
-        if (count++ >= MAX_REMOVE_RECURSION)
-            throw DatabaseException("there seems to be an infinite loop...", LINE_MESSAGE);
-    } while (again);
-
-    // get list of updated containers
-    auto& changedUi = changedContainers->ui;
-    auto& changedUpnp = changedContainers->upnp;
-    if (!selUi.empty()) {
-        std::copy(selUi.begin(), selUi.end(), std::back_inserter(changedUi));
-        std::copy(selUi.begin(), selUi.end(), std::back_inserter(changedUpnp));
+        if (empty.empty())
+            break;
+        _removeObjects(std::move(empty));
+        // Only parents of removed containers can have become empty in this pass.
+        ui.insert(parents.begin(), parents.end());
+        pending = std::move(parents);
     }
-    if (!selUpnp.empty()) {
-        std::copy(selUpnp.begin(), selUpnp.end(), std::back_inserter(changedUpnp));
-    }
-    log_vdebug("end; changedContainers (upnp): {}", fmt::join(changedUpnp, ","));
-    log_debug("end; changedContainers (upnp): {}", changedUpnp.size());
-    log_vdebug("end; changedContainers (ui): {}", fmt::join(changedUi, ","));
-    log_debug("end; changedContainers (ui): {}", changedUi.size());
 
+    for (int id : retained) {
+        changedContainers->upnp.push_back(id);
+        if (ui.count(id))
+            changedContainers->ui.push_back(id);
+    }
     return changedContainers;
 }
 
@@ -3211,7 +3079,7 @@ std::vector<int> SQLDatabase::_checkOverlappingAutoscans(const std::shared_ptr<A
             autoscanColumnMapper->getTableName(),
             fmt::join(where, " AND ")));
         if (!res)
-            throw DatabaseException(fmt::format("error selecting from {}", AUTOSCAN_TABLE), LINE_MESSAGE);
+            throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, AUTOSCAN_TABLE), LINE_MESSAGE);
 
         row = res->nextRow();
         if (row) {
@@ -3236,7 +3104,7 @@ std::vector<int> SQLDatabase::_checkOverlappingAutoscans(const std::shared_ptr<A
         log_debug("------------ {}", qRec);
         auto res = select(qRec);
         if (!res)
-            throw DatabaseException(fmt::format("error selecting from {}", AUTOSCAN_TABLE), LINE_MESSAGE);
+            throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, AUTOSCAN_TABLE), LINE_MESSAGE);
         row = res->nextRow();
         if (row) {
             const int objectID = row->col_int(0, INVALID_OBJECT_ID);
@@ -3265,7 +3133,7 @@ std::vector<int> SQLDatabase::_checkOverlappingAutoscans(const std::shared_ptr<A
             autoscanColumnMapper->getTableName(),
             fmt::join(where, " AND ")));
         if (!res)
-            throw DatabaseException(fmt::format("error selecting from {}", AUTOSCAN_TABLE), LINE_MESSAGE);
+            throw DatabaseException(fmt::format(SQL_REMOVE_SELECT_ERROR, AUTOSCAN_TABLE), LINE_MESSAGE);
         if (!(row = res->nextRow()))
             return pathIDs;
     }
