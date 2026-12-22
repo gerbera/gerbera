@@ -901,6 +901,7 @@ void SQLDatabase::addObject(const std::shared_ptr<CdsObject>& obj, int* changedC
     }
 
     beginTransaction("addObject");
+    AutoLock lock(objectWriteMutex);
     for (auto&& addUpdateTable : tables) {
         auto qb = addUpdateTable->sqlForInsert(obj);
         log_debug("Generated insert: {}", qb);
@@ -933,6 +934,7 @@ void SQLDatabase::updateObject(const std::shared_ptr<CdsObject>& obj, int* chang
     }
 
     beginTransaction("updateObject");
+    AutoLock lock(objectWriteMutex);
     for (auto&& addUpdateTable : data) {
         Operation op = addUpdateTable->getOperation();
         auto qb = [&obj, op, &addUpdateTable] {
@@ -1860,12 +1862,22 @@ std::shared_ptr<CdsObject> SQLDatabase::createObjectFromColumns(const SQLRow& ro
 
 bool SQLDatabase::loadObjectResources(const std::shared_ptr<CdsObject>& obj)
 {
-    auto resources = retrieveResourcesForObject(obj->getID());
-    if (resources.empty() && obj->getRefID() != CDS_ID_ROOT)
-        resources = retrieveResourcesForObject(obj->getRefID());
+    const auto readResources = [this, &obj] {
+        auto resources = retrieveResourcesForObject(obj->getID());
+        if (resources.empty() && obj->getRefID() != CDS_ID_ROOT)
+            resources = retrieveResourcesForObject(obj->getRefID());
+        return resources;
+    };
+    auto resources = readResources();
     if (resources.empty()) {
         if (!obj->isItem())
             return true;
+        // A new row can already be visible while its resources are being written.
+        // Only a miss needs to wait for the writer and retry the lookup.
+        AutoLock lock(objectWriteMutex);
+        resources = readResources();
+    }
+    if (resources.empty()) {
         // Browse and Search fetch resources after selecting the matching rows.
         // A concurrent removal can delete the item between those two reads.
         const auto row = select(fmt::format(SQL_ROW_EXISTS,

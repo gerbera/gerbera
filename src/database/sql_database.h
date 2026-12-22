@@ -331,6 +331,8 @@ private:
 
     std::shared_ptr<EnumColumnMapper<MetadataColumn>> createMetadataMapper() const;
 
+    /// @brief Protect the interval between writing an object and its resources.
+    std::mutex objectWriteMutex;
     using AutoLock = std::scoped_lock<std::mutex>;
     friend class SQLMigration;
 };
