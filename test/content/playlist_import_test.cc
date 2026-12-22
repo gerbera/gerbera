@@ -102,6 +102,18 @@ class PlaylistImportContent : public ContentManager {
 public:
     using ContentManager::ContentManager;
 
+    std::pair<fs::path, fs::path> moveAtFirstReference;
+
+    void addObject(const std::shared_ptr<CdsObject>& obj, bool firstChild) override
+    {
+        if (obj->getEntryType() == CdsEntryType::VirtualItem && !moveAtFirstReference.first.empty()
+            && obj->getLocation() == moveAtFirstReference.first) {
+            fs::rename(moveAtFirstReference.first, moveAtFirstReference.second);
+            moveAtFirstReference = {};
+        }
+        ContentManager::addObject(obj, firstChild);
+    }
+
     bool importsIdle() const
     {
         auto lock = threadRunner->lockGuard("playlist import completion");
@@ -134,9 +146,11 @@ public:
     using Server::getVirtualUrl;
     using Server::Server;
 
-    void prepareContent()
+    void prepareContent(std::pair<fs::path, fs::path> moveAtFirstReference)
     {
-        content = std::make_shared<PlaylistImportContent>(context, self, timer);
+        auto manager = std::make_shared<PlaylistImportContent>(context, self, timer);
+        manager->moveAtFirstReference = std::move(moveAtFirstReference);
+        content = std::move(manager);
         metadataService = std::make_shared<MetadataService>(context, content);
     }
 
@@ -238,7 +252,7 @@ void PlaylistImportTest::start(const std::string& importMode, const std::string&
     config->load(root, "");
     server = std::make_shared<PlaylistImportServer>(config);
     server->init(definition, false, false, false);
-    server->prepareContent();
+    server->prepareContent(std::move(moveAtFirstReference));
     // This returns after the owned listener and its request callbacks are installed.
     server->run();
     database = server->getDatabase();

@@ -80,6 +80,8 @@ protected:
     static std::string waveBytes(const std::string& title, std::size_t frames = 800);
     static void writeWave(const fs::path& path, const std::string& title, std::size_t frames = 800);
 
+    /// @brief Optional one-shot move between layout container creation and item validation.
+    std::pair<fs::path, fs::path> moveAtFirstReference;
     fs::path root;
     fs::path source;
     pugi::xml_document document;

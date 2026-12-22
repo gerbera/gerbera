@@ -248,6 +248,9 @@ public:
         bool all = false)
         = 0;
 
+    /// @brief Undo empty import containers in reverse creation order and return surviving changed parents.
+    virtual std::vector<int> removeEmptyLayoutContainers(const std::vector<std::shared_ptr<CdsContainer>>& created) = 0;
+
     /// @brief Loads an object given by the online service ID.
     virtual std::shared_ptr<CdsObject> loadObjectByServiceID(
         const std::string& serviceID,
