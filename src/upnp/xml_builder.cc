@@ -159,7 +159,7 @@ std::string UpnpXMLBuilder::encodeEscapes(std::string s)
     replaceAllString(s, "'", "&apos;");
     replaceAllString(s, "<", "&lt;");
     replaceAllString(s, ">", "&gt;");
-    replaceAllString(s, "\"", "&quote;");
+    replaceAllString(s, "\"", "&quot;");
     return s;
 }
 
@@ -169,13 +169,13 @@ std::string UpnpXMLBuilder::formatXmlString(
 {
     std::string s = input;
     // Do nothing if disabled
-    if (xmlFormat.strictXml)
-        s = UpnpXMLBuilder::encodeEscapes(s);
     if (xmlFormat.asciiXml)
         s = transliterate(s);
-    // Do nothing if disabled
     if (xmlFormat.stringLimit != std::string::npos)
         s = limitString(xmlFormat.stringLimit, s);
+    // Encode last, so that no entity is cut off and no new special char is added
+    if (xmlFormat.strictXml)
+        s = UpnpXMLBuilder::encodeEscapes(s);
     return s;
 }
 
