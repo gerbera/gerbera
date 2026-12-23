@@ -586,6 +586,9 @@ std::pair<std::string, std::string> DefaultSQLEmitter::emitSQL(const ASTNode* no
 {
     metaMapper->resetCnt();
     std::string predicates = node->emit();
+    if (metaMapper->getCnt() > 60) { // there is a limit of 64 tables in a join for SQLite
+        throw_std_runtime_error("SQL statement too complex");
+    }
     if (!predicates.empty()) {
         return { predicates, metaMapper->getJoin() };
     }

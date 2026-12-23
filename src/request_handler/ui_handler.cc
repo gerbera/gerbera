@@ -91,7 +91,17 @@ bool UIHandler::getInfo(const char* filename, UpnpFileInfo* info)
         UpnpFileInfo_set_LastModified(info, currentTime().count());
         return quirks && quirks->getClient();
     }
-    auto webFile = fmt::format("{}{}", webRoot, URLUtils::getFile(path));
+    auto webFile = fs::weakly_canonical(fmt::format("{}{}", webRoot, URLUtils::getFile(path)));
+    if (!startswith(webFile.string(), webRoot)) {
+        log_error("Security Attack: File access blocked! {}", webFile);
+        UpnpFileInfo_set_FileLength(info, -1);
+        UpnpFileInfo_set_ContentType(info, "text/html");
+        UpnpFileInfo_set_IsReadable(info, -1);
+        UpnpFileInfo_set_IsDirectory(info, -1);
+        UpnpFileInfo_set_LastModified(info, currentTime().count());
+        return quirks && quirks->getClient();
+    }
+
     log_debug("UI: file: {}", webFile);
 
     auto mime = getMimeType(webFile);
@@ -119,7 +129,11 @@ std::unique_ptr<IOHandler> UIHandler::open(
         path = "/index.html";
     }
 
-    auto webFile = fmt::format("{}{}", webRoot, URLUtils::getFile(path));
+    auto webFile = fs::weakly_canonical(fmt::format("{}{}", webRoot, URLUtils::getFile(path)));
+    if (!startswith(webFile.string(), webRoot)) {
+        log_error("Security Attack: File access blocked! {}", webFile);
+        return {};
+    }
     log_debug("UI: file: {}", webFile);
 
     auto ioHandler = std::make_unique<FileIOHandler>(webFile);

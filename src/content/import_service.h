@@ -286,7 +286,11 @@ private:
         const std::string& contentType,
         bool reconcileExisting);
     /// @return Whether the requested playlist was parsed, or no playlist was required.
-    bool fillLayout(const std::shared_ptr<StateCache>& stateCache, const std::shared_ptr<GenericTask>& task, const fs::path& requiredPlaylist, DeferredPlaylistRemovals deferredRemovals);
+    bool fillLayout(
+        const std::shared_ptr<StateCache>& stateCache,
+        const std::shared_ptr<GenericTask>& task,
+        const fs::path& requiredPlaylist,
+        DeferredPlaylistRemovals deferredRemovals);
     void updateFanArt(const std::shared_ptr<StateCache>& stateCache, bool isDir);
     std::shared_ptr<CdsResource> findMediaArtwork(
         const std::shared_ptr<CdsContainer>& container,
@@ -370,6 +374,7 @@ public:
     /// @param object object to create layout used to make code compatible with legacy scan
     /// @param parent parent container
     /// @param task import task associated
+    /// @param deferredRemovals Handler for removed items
     /// @return Whether the playlist parser completed for this item.
     bool fillSingleLayout(
         const std::shared_ptr<ContentState>& state,
