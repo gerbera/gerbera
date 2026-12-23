@@ -23,8 +23,8 @@ echo "Loading functions for ${lsb_codename}"
 
 function install-deb-s3() {
   sudo apt-get install -y ruby gpg
-  # sudo gem install aws-sdk-core -v 3.268.0
-  # sudo gem install aws-sdk-s3 -v 1.242.0
+  export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+  export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
   sudo gem install deb-s3
 }
 
