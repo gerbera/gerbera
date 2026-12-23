@@ -55,6 +55,7 @@
 - Fix: Link icon files instead of copying
 - Github Action Runners Optimization + Tests Impovements
 - Handle missing database objects in playlists and cuesheets
+- Harden UI Handler and Description Handler
 - Hide GetSortExtensionCapabilities from dLeyna to avoid its crash
 - Improve logging for mime and extensions
 - Increase timeouts for tests
@@ -97,7 +98,7 @@
 - Update Network Wrapper
 - Update ReleaseDrafter Template after Version Bump
 - Update Sphinx to 9.2.0
-- Update to cxxopts-gf81e75
+- Update to cxxopts-g720969
 - Update to ffmpegthumbnailer 2.4.1
 - Update to fmt 12.2.1
 - Update to pupnp 22.4.1

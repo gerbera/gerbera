@@ -44,7 +44,10 @@
 
 #include <sstream>
 
-UpnpDescHandler::UpnpDescHandler(const std::shared_ptr<Content>& content, const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder, const std::shared_ptr<Quirks>& quirks)
+UpnpDescHandler::UpnpDescHandler(
+    const std::shared_ptr<Content>& content,
+    const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
+    const std::shared_ptr<Quirks>& quirks)
     : RequestHandler(content, xmlBuilder, quirks)
     , useDynamicDescription(config->getBoolOption(ConfigVal::UPNP_DYNAMIC_DESCRIPTION))
 {
@@ -63,7 +66,11 @@ fs::path UpnpDescHandler::getPath(const std::shared_ptr<Quirks>& quirks, std::st
         path = fmt::format("{}{}", UPNP_DESC_SCPD_URL, path);
     }
     auto webroot = config->getOption(ConfigVal::SERVER_WEBROOT);
-    auto webFile = fmt::format("{}{}", webroot, path);
+    auto webFile = fs::weakly_canonical(fmt::format("{}{}", webroot, path));
+    if (!startswith(webFile.string(), webroot)) {
+        log_error("Security Attack: File access blocked! {}", webFile);
+        return {};
+    }
     log_debug("Upnp: file: {}", webFile);
     return webFile;
 }
@@ -71,6 +78,15 @@ fs::path UpnpDescHandler::getPath(const std::shared_ptr<Quirks>& quirks, std::st
 bool UpnpDescHandler::getInfo(const char* filename, UpnpFileInfo* info)
 {
     auto webFile = getPath(quirks, filename);
+    if (webFile.empty()) {
+        log_error("Security Attack: File access blocked! {}", webFile);
+        UpnpFileInfo_set_FileLength(info, -1);
+        UpnpFileInfo_set_ContentType(info, "text/html");
+        UpnpFileInfo_set_IsReadable(info, -1);
+        UpnpFileInfo_set_IsDirectory(info, -1);
+        UpnpFileInfo_set_LastModified(info, currentTime().count());
+        return quirks && quirks->getClient();
+    }
     auto svcDescription = getServiceDescription(webFile, quirks);
 
     UpnpFileInfo_set_FileLength(info, !svcDescription.empty() ? svcDescription.length() : getFileSize(fs::directory_entry(webFile)));
@@ -87,6 +103,9 @@ std::unique_ptr<IOHandler> UpnpDescHandler::open(
     UpnpOpenFileMode_t mode)
 {
     auto webFile = getPath(quirks, filename);
+    if (webFile.empty()) {
+        return {};
+    }
     auto svcDescription = getServiceDescription(webFile, quirks);
     log_debug("Upnp: {}\nsvcDescription: {}", webFile.c_str(), svcDescription);
 

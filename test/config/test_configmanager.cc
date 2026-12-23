@@ -161,8 +161,8 @@ TEST_F(ConfigManagerTest, TranscodingCacheDefaultsToServerTmpdirUnlessOverridden
         ASSERT_TRUE(document.save_file(configFile.c_str()));
         auto shared = std::make_shared<ConfigManager>(definition, configFile, home, confdir, prefix, false);
         shared->load(home, "");
-        EXPECT_EQ(shared->getOption(ConfigVal::SERVER_TMPDIR), (home / CACHE_TEST_TMPDIR).string());
-        EXPECT_EQ(shared->getOption(ConfigVal::TRANSCODING_CACHE), (home / (overrideCache ? CACHE_TEST_DIRECTORY : CACHE_TEST_TMPDIR)).string());
+        EXPECT_EQ(shared->getOption(ConfigVal::SERVER_TMPDIR), fs::weakly_canonical(home / CACHE_TEST_TMPDIR).string());
+        EXPECT_EQ(shared->getOption(ConfigVal::TRANSCODING_CACHE), fs::weakly_canonical(home / (overrideCache ? CACHE_TEST_DIRECTORY : CACHE_TEST_TMPDIR)).string());
         EXPECT_EQ(shared->getUIntOption(ConfigVal::TRANSCODING_CACHE_ENTRY_COUNT), overrideCache ? 2U : 4U);
     }
 }

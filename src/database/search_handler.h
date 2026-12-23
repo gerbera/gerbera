@@ -369,6 +369,7 @@ public:
     virtual std::string quote(const std::string& tag) const = 0;
     virtual void setAlias(const std::string& prop) = 0;
     virtual void addJoin(const std::string& join) = 0;
+    virtual std::size_t getCnt() const = 0;
     virtual void resetCnt() = 0;
     virtual std::string getJoin() const = 0;
 };
@@ -525,6 +526,10 @@ public:
         return fmt::format("{}", fmt::join(joins, " "));
     }
 
+    std::size_t getCnt() const override
+    {
+        return metaCnt;
+    }
     void resetCnt() override
     {
         joins.clear();
