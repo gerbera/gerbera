@@ -365,7 +365,7 @@ TEST_F(UpnpXmlTest, RenderObjectItemWithStrictXmlQuirks)
     obj->setID(1);
     obj->setParentID(2);
     obj->setRestricted(false);
-    obj->setTitle("Title 'n Ticks");
+    obj->setTitle("Title 'n \"Ticks\"");
     obj->setClass(UPNP_CLASS_MUSIC_TRACK);
     obj->addMetaData(MetadataFields::M_DESCRIPTION, "Description < Input");
     obj->addMetaData(MetadataFields::M_ALBUM, "Album & Test");
@@ -380,7 +380,7 @@ TEST_F(UpnpXmlTest, RenderObjectItemWithStrictXmlQuirks)
     std::ostringstream expectedXml;
     expectedXml << "<DIDL-Lite>\n";
     expectedXml << "<item id=\"1\" parentID=\"2\" restricted=\"0\">\n";
-    expectedXml << "<dc:title>Title &apos;n Ticks</dc:title>\n";
+    expectedXml << "<dc:title>Title &apos;n &quot;Ticks&quot;</dc:title>\n";
     expectedXml << "<upnp:class>object.item.audioItem.musicTrack</upnp:class>\n";
     expectedXml << "<dc:date>2022-04-01T00:00:00</dc:date>\n";
     expectedXml << "<dc:description>Description &lt; Input</dc:description>\n";
@@ -401,6 +401,36 @@ TEST_F(UpnpXmlTest, RenderObjectItemWithStrictXmlQuirks)
     // assert
     std::string didlLiteXml = UpnpXMLBuilder::printXml(didlLite, "", pugi::format_no_escapes);
     EXPECT_STREQ(didlLiteXml.c_str(), expectedXml.str().c_str());
+}
+
+TEST_F(UpnpXmlTest, RenderObjectItemWithStrictXmlQuirksAndStringLimit)
+{
+    // arrange
+    pugi::xml_document didlLite;
+    auto root = didlLite.append_child("DIDL-Lite");
+    auto obj = std::make_shared<CdsItem>(CdsEntryType::File);
+    obj->setID(1);
+    obj->setParentID(2);
+    obj->setRestricted(false);
+    obj->setTitle("Rock & Roll");
+    obj->setClass(UPNP_CLASS_MUSIC_TRACK);
+    obj->addMetaData(MetadataFields::M_DATE, "2022-04-01T00:00:00");
+
+    auto clientConfig = std::make_shared<MyConfigMock>();
+    auto clientManager = std::make_shared<ClientManager>(clientConfig, database, nullptr);
+    auto addr = std::make_shared<GrbNet>("192.168.99.100");
+    auto quirks = std::make_shared<Quirks>(subject, clientManager, addr, "Allegro-Software-WebClient/5.40b1 DLNADOC/1.50", nullptr);
+
+    EXPECT_CALL(*config, getOption(ConfigVal::IMPORT_LIBOPTS_ENTRY_SEP))
+        .WillRepeatedly(Return(" / "));
+    EXPECT_CALL(*config, getTranscodingProfileListOption(_))
+        .WillRepeatedly(Return(std::make_shared<TranscodingProfileList>()));
+
+    // act
+    subject->renderObject(obj, { "*" }, 10, root, quirks);
+
+    // assert
+    EXPECT_STREQ(root.child("item").child("dc:title").text().as_string(), "Rock &amp; ...");
 }
 
 TEST_F(UpnpXmlTest, RenderObjectItemWithResources)
