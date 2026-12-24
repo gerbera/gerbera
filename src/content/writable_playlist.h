@@ -42,6 +42,8 @@ public:
     /// @brief An import callback that throws rolls back the file operation.
     void create(const OnWrite& onWrite = {}) const;
     void append(const fs::path& localSource, const OnWrite& onWrite = {}) const;
+    /// @brief Verify the current entries and append all sources in a single recoverable write.
+    void append(const std::vector<fs::path>& expected, const std::vector<fs::path>& localSources, const OnWrite& onWrite = {}) const;
 
     /// @brief Write the selected complete entries in order after matching every indexed path.
     void reorder(const std::vector<fs::path>& expected, const std::vector<std::size_t>& order, const OnWrite& onWrite = {}) const;

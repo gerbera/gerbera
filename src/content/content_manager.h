@@ -38,9 +38,11 @@
 #include "util/executor.h"
 #include "util/thread_runner.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 // forward declarations
@@ -188,6 +190,7 @@ public:
 #ifdef HAVE_JS
     std::shared_ptr<CdsObject> createPlaylist(const std::shared_ptr<CdsObject>& parent, const std::string& title, bool folder = false) override;
     int appendPlaylistReference(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& source) override;
+    void appendPlaylistReferences(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<std::shared_ptr<CdsObject>>& sources) override;
     void updatePlaylist(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<int>& desired, bool allowRemoval) override;
     int movePlaylist(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& destination, int replaceID) override;
     void destroyPlaylist(const std::shared_ptr<CdsObject>& parent) override;
@@ -328,7 +331,9 @@ protected:
     AutoscanScanMode scriptScanMode;
     std::shared_ptr<CdsObject> importWritablePlaylist(const fs::path& path, DeferredPlaylistRemovals deferredRemovals = std::nullopt);
     std::shared_ptr<CdsObject> playlistDirectory(const std::shared_ptr<CdsObject>& parent, bool folder = false) const;
-    static std::vector<fs::path> playlistLocations(const std::vector<std::shared_ptr<CdsObject>>& entries);
+    std::shared_ptr<CdsObject> playlistTrack(const std::shared_ptr<CdsObject>& source) const;
+    static std::vector<fs::path> playlistLocations(const std::vector<std::shared_ptr<CdsObject>>& entries,
+        std::optional<std::reference_wrapper<const std::vector<int>>> expected = std::nullopt);
     /// @brief Resolve a playlist view again under the playlist import lock.
     std::shared_ptr<CdsObject> writablePlaylist(int containerID) const;
     std::mutex playlistImportMutex;

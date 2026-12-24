@@ -1620,17 +1620,22 @@ std::shared_ptr<CdsObject> ContentManager::writablePlaylist(int containerID) con
     return playlist;
 }
 
-int ContentManager::appendPlaylistReference(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& source)
+std::shared_ptr<CdsObject> ContentManager::playlistTrack(const std::shared_ptr<CdsObject>& source) const
 {
-    const auto lock = std::scoped_lock(playlistImportMutex, nameUpdateMutex);
-    auto playlist = writablePlaylist(parent->getID());
     auto track = database->loadObject(source->getID());
     if (track->getEntryType() == CdsEntryType::VirtualItem && track->getRefID() > CDS_ID_ROOT)
         track = database->loadObject(track->getRefID());
     if (track->getEntryType() != CdsEntryType::File || !track->isMediaItem()
         || importService->isPlaylistItem(track))
         throw std::invalid_argument("A local media item is required");
+    return track;
+}
 
+int ContentManager::appendPlaylistReference(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& source)
+{
+    const auto lock = std::scoped_lock(playlistImportMutex, nameUpdateMutex);
+    const auto playlist = writablePlaylist(parent->getID());
+    const auto track = playlistTrack(source);
     auto references = [&]() {
         std::unordered_set<int> ids;
         database->getObjects(parent->getID(), true, ids, false, track->getID());
@@ -1659,14 +1664,53 @@ int ContentManager::appendPlaylistReference(const std::shared_ptr<CdsObject>& pa
     return id;
 }
 
-std::vector<fs::path> ContentManager::playlistLocations(const std::vector<std::shared_ptr<CdsObject>>& entries)
+void ContentManager::appendPlaylistReferences(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected,
+    const std::vector<std::shared_ptr<CdsObject>>& sources)
 {
+    const auto lock = std::scoped_lock(playlistImportMutex, nameUpdateMutex);
+    const auto playlist = writablePlaylist(parent->getID());
+    const auto& path = playlist->getLocation();
+    auto browse = BrowseParam(parent, BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS | BROWSE_TRACK_SORT);
+    auto locations = playlistLocations(database->browse(browse), std::cref(expected));
+    std::vector<fs::path> additions;
+    additions.reserve(sources.size());
+    for (const auto& source : sources)
+        additions.push_back(playlistTrack(source)->getLocation());
+
+    bool imported = false;
+    try {
+        WritablePlaylist(path.parent_path(), path).append(locations, additions, [&](const fs::path& written) {
+            imported = true;
+            std::unordered_set<int> obsolete;
+            importWritablePlaylist(written, std::ref(obsolete));
+            const auto entries = database->browse(browse);
+            locations.insert(locations.end(), additions.begin(), additions.end());
+            const auto actual = playlistLocations(entries);
+            const bool preserved = entries.size() >= expected.size()
+                && std::equal(expected.begin(), expected.end(), entries.begin(), [](int id, const auto& entry) { return entry->getID() == id; });
+            if (!obsolete.empty() || !preserved || actual != locations)
+                throw std::runtime_error("Appended playlist entries could not be verified");
+        });
+    } catch (...) {
+        if (imported)
+            importWritablePlaylist(path);
+        throw;
+    }
+}
+
+std::vector<fs::path> ContentManager::playlistLocations(const std::vector<std::shared_ptr<CdsObject>>& entries,
+    std::optional<std::reference_wrapper<const std::vector<int>>> expected)
+{
+    if (expected && entries.size() != expected->get().size())
+        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Playlist length changed");
     std::vector<fs::path> locations;
     locations.reserve(entries.size());
     for (const auto& entry : entries) {
         if (!entry->isPureItem() || entry->getRefID() <= CDS_ID_ROOT)
             throw std::system_error(std::make_error_code(std::errc::operation_not_supported), "Only indexed local media occurrences can be edited");
-        if (std::static_pointer_cast<CdsItem>(entry)->getTrackNumber() != static_cast<int>(locations.size() + 1))
+        const auto trackNumber = std::static_pointer_cast<CdsItem>(entry)->getTrackNumber();
+        if (trackNumber != static_cast<int>(locations.size() + 1)
+            || (expected && entry->getID() != expected->get()[locations.size()]))
             throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Playlist order changed");
         locations.push_back(entry->getLocation());
     }
@@ -1680,17 +1724,10 @@ void ContentManager::updatePlaylist(const std::shared_ptr<CdsObject>& parent, co
     const auto& path = playlist->getLocation();
     auto browse = BrowseParam(parent, BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS | BROWSE_TRACK_SORT);
     const auto entries = database->browse(browse);
-    if (entries.size() != expected.size())
-        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Playlist length changed");
-
-    const auto locations = playlistLocations(entries);
+    const auto locations = playlistLocations(entries, std::cref(expected));
     std::unordered_map<int, std::size_t> positions;
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        const auto& entry = entries[i];
-        if (entry->getID() != expected[i])
-            throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Playlist order changed");
-        positions.emplace(entry->getID(), i);
-    }
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        positions.emplace(expected[i], i);
     std::vector<std::size_t> order;
     for (int id : desired) {
         auto position = positions.find(id);

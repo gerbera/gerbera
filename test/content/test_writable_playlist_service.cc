@@ -45,8 +45,9 @@ void WritablePlaylistTest::startWith(const std::vector<fs::path>& paths, const s
     const auto bytes = httpRequest(serverUrl() + "/upnp" UPNP_DESC_CDS_SCPD_URL);
     if (!scpd.load_string(bytes.c_str()))
         throw std::runtime_error("Invalid ContentDirectory service description");
-    for (std::string_view name : { "CreateObject", "CreateReference", "DestroyObject", "X_gerbera.io_ReorderPlaylist", "X_gerbera.io_UpdatePlaylist", "X_gerbera.io_MovePlaylist" }) {
-        const auto actions = scpd.document_element().child("actionList");
+    const auto actions = scpd.document_element().child("actionList");
+    for (std::string_view name : { UPNP_ACTION_CREATE_OBJECT, UPNP_ACTION_CREATE_REFERENCE, UPNP_ACTION_APPEND_PLAYLIST,
+             UPNP_ACTION_DESTROY_OBJECT, UPNP_ACTION_REORDER_PLAYLIST, UPNP_ACTION_UPDATE_PLAYLIST, UPNP_ACTION_MOVE_PLAYLIST }) {
         EXPECT_EQ(std::any_of(actions.begin(), actions.end(), [name](auto child) { return child.child_value("name") == name; }),
             !paths.empty())
             << name;
@@ -77,7 +78,7 @@ pugi::xml_document WritablePlaylistTest::action(const std::string& name, const s
 
 pugi::xml_document WritablePlaylistTest::browse(const std::string& id, bool metadata) const
 {
-    const auto response = action("Browse", { { "ObjectID", id }, { "BrowseFlag", metadata ? "BrowseMetadata" : "BrowseDirectChildren" }, { "Filter", "*" }, { "StartingIndex", "0" }, { "RequestedCount", "0" }, { "SortCriteria", "" } });
+    const auto response = action("Browse", { { UPNP_ARG_OBJECT_ID, id }, { "BrowseFlag", metadata ? "BrowseMetadata" : "BrowseDirectChildren" }, { "Filter", "*" }, { "StartingIndex", "0" }, { "RequestedCount", "0" }, { "SortCriteria", "" } });
     pugi::xml_document didl;
     if (!didl.load_string(response.document_element().child_value("Result")))
         throw std::runtime_error("Invalid Browse result for object " + id);
@@ -108,10 +109,10 @@ std::string WritablePlaylistTest::create(const std::string& parent, const std::s
     container.append_attribute("restricted") = "0";
     container.append_child("dc:title").text() = title.c_str();
     container.append_child("upnp:class").text() = objectClass.c_str();
-    const auto response = action("CreateObject", { { "ContainerID", parent }, { "Elements", UpnpXMLBuilder::printXml(didl) } }, fault);
+    const auto response = action(UPNP_ACTION_CREATE_OBJECT, { { UPNP_ARG_CONTAINER_ID, parent }, { UPNP_ARG_ELEMENTS, UpnpXMLBuilder::printXml(didl) } }, fault);
     if (fault)
         return {};
-    auto id = std::string(response.document_element().child_value("ObjectID"));
+    auto id = std::string(response.document_element().child_value(UPNP_ARG_OBJECT_ID));
     pugi::xml_document created;
     if (!created.load_string(response.document_element().child_value("Result")))
         throw std::runtime_error("Invalid CreateObject result");
@@ -126,10 +127,10 @@ std::string WritablePlaylistTest::create(const std::string& parent, const std::s
 
 std::string WritablePlaylistTest::append(const std::string& parent, const std::string& item, int fault) const
 {
-    auto response = action("CreateReference", { { "ContainerID", parent }, { "ObjectID", item } }, fault);
+    auto response = action(UPNP_ACTION_CREATE_REFERENCE, { { UPNP_ARG_CONTAINER_ID, parent }, { UPNP_ARG_OBJECT_ID, item } }, fault);
     if (fault)
         return {};
-    const std::string id = response.document_element().child_value("NewID");
+    const std::string id = response.document_element().child_value(UPNP_ARG_NEW_ID);
     const auto metadata = browse(id, true);
     auto entry = metadata.document_element().child("item");
     auto original = browse(item, true);
@@ -333,8 +334,8 @@ TEST_F(WritablePlaylistTest, MovesLinkedPlaylistOnlyAfterConfirmingTheCurrentDes
     const std::string previous = "#EXTM3U\nb.wav\n";
 
     auto move = [&](const std::string& from, const std::string& to, const std::string& replace, int fault = 0) {
-        const auto response = action("X_gerbera.io_MovePlaylist", { { "ObjectID", from }, { "DestinationID", to }, { "ReplaceID", replace } }, fault);
-        return std::string(response.document_element().child_value("NewID"));
+        const auto response = action(UPNP_ACTION_MOVE_PLAYLIST, { { UPNP_ARG_OBJECT_ID, from }, { UPNP_ARG_DESTINATION_ID, to }, { UPNP_ARG_REPLACE_ID, replace } }, fault);
+        return std::string(response.document_element().child_value(UPNP_ARG_NEW_ID));
     };
     move(alias, parent, "", 402);
     move(alias, std::to_string(other->getID()), "", 711);
@@ -454,10 +455,21 @@ addPlaylistItem = function(title, location, entry, chain, position) {
     EXPECT_NE(order[0], order[2]);
     const std::vector<std::string> desired { order[2], order[0], order[1] };
     auto edit = [&](const std::string& name, const std::vector<std::string>& expected, const std::vector<std::string>& proposed, int fault = 0) {
-        action(name, { { "ContainerID", playlist }, { "ExpectedOrder", fmt::format("{}", fmt::join(expected, ",")) }, { "NewOrder", fmt::format("{}", fmt::join(proposed, ",")) } }, fault);
+        const auto argument = name == UPNP_ACTION_APPEND_PLAYLIST ? UPNP_ARG_OBJECT_IDS : UPNP_ARG_NEW_ORDER;
+        const auto csv = [](const auto& ids) { return fmt::format("{}", fmt::join(ids, ",")); };
+        const auto response = action(name, { { UPNP_ARG_CONTAINER_ID, playlist }, { UPNP_ARG_EXPECTED_ORDER, csv(expected) }, { argument, csv(proposed) } }, fault);
+        if (!fault) {
+            EXPECT_FALSE(response.document_element().first_child());
+        }
     };
-    const std::string reorder = "X_gerbera.io_ReorderPlaylist";
-    const std::string update = "X_gerbera.io_UpdatePlaylist";
+    const std::string reorder = UPNP_ACTION_REORDER_PLAYLIST;
+    const std::string update = UPNP_ACTION_UPDATE_PLAYLIST;
+    const std::string batch = UPNP_ACTION_APPEND_PLAYLIST;
+    edit(batch, order, {}, 402);
+    edit(batch, order, { aID, "" }, 402);
+    edit(batch, order, { aID, playlist }, 701);
+    edit(batch, desired, { aID, bID }, 800);
+    EXPECT_EQ(occurrences(playlist), entries);
     edit(reorder, order, { order[0], order[1] }, 402);
     edit(reorder, order, { order[0], order[1], order[0] }, 402);
     edit(reorder, order, { order[0], order[1], aID }, 402);
@@ -489,7 +501,7 @@ addPlaylistItem = function(title, location, entry, chain, position) {
     const std::vector expectedEntries { entries[2], entries[0], entries[1] };
     EXPECT_EQ(occurrences(playlist), expectedEntries);
 
-    action("DestroyObject", { { "ObjectID", aID } }, 711);
+    action(UPNP_ACTION_DESTROY_OBJECT, { { UPNP_ARG_OBJECT_ID, aID } }, 711);
     const auto reorderedView = occurrences(virtualPlaylist);
     ASSERT_EQ(reorderedView.size(), entries.size());
     EXPECT_STREQ(browse(virtualPlaylist, true).document_element().child("container").attribute("restricted").value(), "0");
@@ -500,10 +512,10 @@ addPlaylistItem = function(title, location, entry, chain, position) {
     edit(update, order, { order[2], order[1] });
     EXPECT_EQ(readBytes(path), header + third + second);
     EXPECT_EQ(occurrences(playlist), (std::vector { entries[2], entries[1] }));
-    action("DestroyObject", { { "ObjectID", order[0] } }, 701);
+    action(UPNP_ACTION_DESTROY_OBJECT, { { UPNP_ARG_OBJECT_ID, order[0] } }, 701);
     const auto remaining = occurrences(virtualPlaylist);
     ASSERT_EQ(remaining.size(), 2U);
-    action("DestroyObject", { { "ObjectID", remaining.front().first } });
+    action(UPNP_ACTION_DESTROY_OBJECT, { { UPNP_ARG_OBJECT_ID, remaining.front().first } });
     EXPECT_EQ(readBytes(path), header + second);
     EXPECT_EQ(occurrences(playlist), (std::vector { entries[1] }));
     edit(update, { order[1] }, {});
@@ -511,9 +523,23 @@ addPlaylistItem = function(title, location, entry, chain, position) {
     EXPECT_TRUE(occurrences(playlist).empty());
     EXPECT_EQ(namedPlaylists(parent, "two"), playlists);
     edit(update, {}, {});
+    const std::vector<std::string> tracks { aID, bID, aID, aID, bID, bID };
+    edit(batch, {}, tracks);
+    const auto added = occurrences(playlist);
+    ASSERT_EQ(added.size(), tracks.size());
+    std::vector<std::string> addedIDs;
+    for (const auto& [id, ref] : added) {
+        EXPECT_EQ(ref, tracks[addedIDs.size()]);
+        EXPECT_EQ(std::count(addedIDs.begin(), addedIDs.end(), id), 0);
+        addedIDs.push_back(id);
+    }
+    edit(batch, {}, tracks, 800);
+    EXPECT_EQ(occurrences(playlist), added);
+    edit(batch, addedIDs, { bID, aID });
+    EXPECT_EQ(readBytes(path), header + "a.wav\nb.wav\na.wav\na.wav\nb.wav\nb.wav\nb.wav\na.wav\n");
     EXPECT_EQ(readBytes(a), audioA);
     EXPECT_EQ(readBytes(b), audioB);
-    action("DestroyObject", { { "ObjectID", playlist } });
+    action(UPNP_ACTION_DESTROY_OBJECT, { { UPNP_ARG_OBJECT_ID, playlist } });
     EXPECT_FALSE(fs::exists(path));
     EXPECT_TRUE(namedPlaylists(parent, "two").empty());
     EXPECT_EQ(readBytes(a), audioA);

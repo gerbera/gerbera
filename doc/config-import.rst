@@ -1968,6 +1968,15 @@ order. A successful request saves the order to the same M3U8 path. If another
 client changes the order first, Gerbera returns error 800. Browse the playlist
 again before retrying.
 
+When the service advertises ``X_gerbera.io_AppendPlaylist``, a client can add
+multiple tracks in one request. Send ``ContainerID`` and ``ExpectedOrder`` as
+above, leaving ``ExpectedOrder`` empty for an empty playlist. Set ``ObjectIDs``
+to a non-empty, comma-separated list of indexed local track IDs in playback
+order. For example, ``15,16,15`` appends track 15 twice with track 16 between
+the two occurrences. Gerbera checks all tracks before writing. A stale
+``ExpectedOrder`` returns error 800. The action has no output arguments.
+Browse the playlist again to obtain the new occurrence IDs.
+
 When the service advertises ``X_gerbera.io_UpdatePlaylist``, use the same
 arguments to remove and reorder entries in one request. For example, sending
 ``43,41`` for an expected order of ``41,42,43`` removes occurrence 42 and

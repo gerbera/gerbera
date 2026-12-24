@@ -26,7 +26,6 @@
 #include "database/database.h"
 #include "exceptions.h"
 #include "upnp/quirks.h"
-#include "upnp/upnp_common.h"
 #include "util/tools.h"
 #include "util/url_utils.h"
 
@@ -42,40 +41,58 @@ PlaylistWriteRequest::PlaylistWriteRequest(const ActionRequest& request, std::sh
 {
     switch (action) {
     case PlaylistAction::Create:
-        requireArguments({ "ContainerID", "Elements" });
+        requireArguments({ UPNP_ARG_CONTAINER_ID, UPNP_ARG_ELEMENTS });
         break;
     case PlaylistAction::Append:
-        requireArguments({ "ContainerID", "ObjectID" });
+        requireArguments({ UPNP_ARG_CONTAINER_ID, UPNP_ARG_OBJECT_ID });
+        break;
+    case PlaylistAction::AppendBatch:
+        requireArguments({ UPNP_ARG_CONTAINER_ID, UPNP_ARG_EXPECTED_ORDER, UPNP_ARG_OBJECT_IDS });
         break;
     case PlaylistAction::Move:
-        requireArguments({ "ObjectID", "DestinationID", "ReplaceID" });
+        requireArguments({ UPNP_ARG_OBJECT_ID, UPNP_ARG_DESTINATION_ID, UPNP_ARG_REPLACE_ID });
         break;
     case PlaylistAction::Reorder:
     case PlaylistAction::Update:
-        requireArguments({ "ContainerID", "ExpectedOrder", "NewOrder" });
+        requireArguments({ UPNP_ARG_CONTAINER_ID, UPNP_ARG_EXPECTED_ORDER, UPNP_ARG_NEW_ORDER });
         break;
     case PlaylistAction::Destroy:
-        requireArguments({ "ObjectID" });
+        requireArguments({ UPNP_ARG_OBJECT_ID });
         break;
     }
 }
 
 std::shared_ptr<CdsObject> PlaylistWriteRequest::parent(const std::string& name) const
 {
-    auto object = loadObject(name, UPNP_E_NO_SUCH_CONTAINER);
+    auto object = loadObject(objectID(root.child_value(name.c_str())), UPNP_E_NO_SUCH_CONTAINER);
     if (!object->isContainer())
-        throw UpnpException(UPNP_E_NO_SUCH_CONTAINER, "No such container");
+        throw UpnpException(UPNP_E_NO_SUCH_CONTAINER, UPNP_MSG_NO_SUCH_CONTAINER);
     return object;
 }
 
 std::shared_ptr<CdsObject> PlaylistWriteRequest::item() const
 {
-    return loadObject("ObjectID", UPNP_E_NO_SUCH_ID);
+    return loadObject(objectID(root.child_value(UPNP_ARG_OBJECT_ID)), UPNP_E_NO_SUCH_ID);
+}
+
+std::vector<std::shared_ptr<CdsObject>> PlaylistWriteRequest::sources() const
+{
+    const auto single = root.child(UPNP_ARG_OBJECT_ID);
+    if (single)
+        return { item() };
+    const auto ids = order(UPNP_ARG_OBJECT_IDS);
+    if (ids.empty())
+        throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Empty playlist source list");
+    std::vector<std::shared_ptr<CdsObject>> sources;
+    sources.reserve(ids.size());
+    for (int id : ids)
+        sources.push_back(loadObject(id, UPNP_E_NO_SUCH_ID));
+    return sources;
 }
 
 int PlaylistWriteRequest::replacement() const
 {
-    const std::string_view value = root.child_value("ReplaceID");
+    const std::string_view value = root.child_value(UPNP_ARG_REPLACE_ID);
     if (value.empty())
         return INVALID_OBJECT_ID;
     const int id = objectID(value);
@@ -94,13 +111,13 @@ std::pair<std::string, bool> PlaylistWriteRequest::creationMetadata() const
 {
     const UpnpException badMetadata(UPNP_E_BAD_METADATA, "Bad metadata");
     pugi::xml_document didl;
-    if (!didl.load_string(root.child_value("Elements")))
+    if (!didl.load_string(root.child_value(UPNP_ARG_ELEMENTS)))
         throw badMetadata;
     const auto didlRoot = didl.document_element();
     const auto container = didlRoot.first_child();
     if (!URLUtils::isNamed(didlRoot, "DIDL-Lite", UPNP_XML_DIDL_LITE_NAMESPACE) || didlRoot.next_sibling()
         || !URLUtils::isNamed(container, "container", UPNP_XML_DIDL_LITE_NAMESPACE) || container.next_sibling()
-        || !container.attribute("id") || !std::string_view(container.attribute("id").value()).empty() || std::string_view(root.child_value("ContainerID")) != container.attribute("parentID").value())
+        || !container.attribute("id") || !std::string_view(container.attribute("id").value()).empty() || std::string_view(root.child_value(UPNP_ARG_CONTAINER_ID)) != container.attribute("parentID").value())
         throw badMetadata;
     const std::string_view restricted = container.attribute("restricted").value();
     if (restricted != "0" && restricted != "false")
@@ -160,16 +177,15 @@ std::vector<int> PlaylistWriteRequest::order(const std::string& name) const
     }
 }
 
-std::shared_ptr<CdsObject> PlaylistWriteRequest::loadObject(const std::string& name, int error) const
+std::shared_ptr<CdsObject> PlaylistWriteRequest::loadObject(int id, int error) const
 {
-    const int id = objectID(root.child_value(name.c_str()));
     if (id >= CDS_ID_ROOT) {
         try {
             return database->loadObject(id, group);
         } catch (const ObjectNotFoundException&) {
         }
     }
-    throw UpnpException(error, error == UPNP_E_NO_SUCH_CONTAINER ? "No such container" : "No such object");
+    throw UpnpException(error, error == UPNP_E_NO_SUCH_CONTAINER ? UPNP_MSG_NO_SUCH_CONTAINER : UPNP_MSG_NO_SUCH_OBJECT);
 }
 
 void PlaylistWriteRequest::requireArguments(std::initializer_list<std::string> names) const

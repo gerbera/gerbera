@@ -180,6 +180,22 @@ void WritablePlaylist::append(const fs::path& localSource, const OnWrite& onWrit
     write(relativeEntry(localSource, playlist) + '\n', false, onWrite);
 }
 
+void WritablePlaylist::append(const std::vector<fs::path>& expected,
+    const std::vector<fs::path>& localSources, const OnWrite& onWrite) const
+{
+    if (localSources.empty())
+        throw std::invalid_argument("No tracks to append");
+    const std::lock_guard lock(playlistMutex);
+    OpenPlaylist target(playlist, O_RDWR);
+    const auto original = target.read(target.size());
+    auto revised = editedEntries(original, expected, {}, playlist);
+    if (!revised.empty() && revised.back() != '\n')
+        revised += '\n';
+    for (const auto& source : localSources)
+        revised += relativeEntry(source, playlist) + '\n';
+    target.rewrite(original, revised, onWrite);
+}
+
 std::string WritablePlaylist::editedEntries(const std::string& data,
     const std::vector<fs::path>& expected, const std::vector<std::size_t>& order, const fs::path& destination) const
 {

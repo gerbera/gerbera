@@ -43,7 +43,22 @@ TEST_F(PlaylistImportTest, WritableM3u8PreservesOrderedUtf8ReferencesAndExisting
     file.append(media);
     file.append(comment);
     file.append(media);
-    EXPECT_EQ(readBytes(playlist), original + "\n../日本語.flac\n./#recording.mp3\n../日本語.flac\n");
+    const std::string expected = original + "\n../日本語.flac\n./#recording.mp3\n../日本語.flac\n";
+    EXPECT_EQ(readBytes(playlist), expected);
+
+    writeBytes(playlist, original);
+    const std::vector<fs::path> tracks { media, comment, media };
+    EXPECT_THROW(file.append({}, std::vector<fs::path> {}), std::invalid_argument);
+    EXPECT_THROW(file.append({}, { media, playlist }), std::system_error);
+    EXPECT_THROW(file.append(tracks, tracks), std::system_error);
+    EXPECT_EQ(readBytes(playlist), original);
+    int imports = 0;
+    file.append({}, tracks, [&](const fs::path& path) {
+        ++imports;
+        EXPECT_EQ(readBytes(path), expected);
+    });
+    EXPECT_EQ(imports, 1);
+    EXPECT_EQ(readBytes(playlist), expected);
 }
 
 TEST_F(PlaylistImportTest, WritableM3u8RejectsUnrepresentableNamesAndProtectedDestinations)
@@ -121,6 +136,15 @@ TEST_F(PlaylistImportTest, WritableM3u8RollsBackFailedCatalogUpdates)
         reject(path);
     }),
         std::runtime_error);
+    EXPECT_EQ(readBytes(playlist), original);
+    const std::vector<fs::path> additions { media, media };
+    bool imported = false;
+    EXPECT_THROW(file.append({ source / "first.flac" }, additions, [&](const fs::path& path) {
+        imported = true;
+        reject(path);
+    }),
+        std::runtime_error);
+    EXPECT_TRUE(imported);
     EXPECT_EQ(readBytes(playlist), original);
 }
 
