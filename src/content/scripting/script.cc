@@ -808,7 +808,7 @@ std::shared_ptr<CdsObject> Script::dukObject2cdsObject(const std::shared_ptr<Cds
 
     // update metaData
     ScriptNamedProperty(ctx, "metaData").getObject([&]() {
-        auto item = std::static_pointer_cast<CdsItem>(obj);
+        auto item = std::dynamic_pointer_cast<CdsItem>(obj);
         auto keys = ScriptProperty(ctx).getPropertyNames();
         for (auto&& sym : keys) {
             auto arrayVal = ScriptNamedProperty(ctx, sym).getStringArrayValue();
@@ -845,7 +845,7 @@ std::shared_ptr<CdsObject> Script::dukObject2cdsObject(const std::shared_ptr<Cds
         std::shared_ptr<CdsItem> pcdItem;
 
         if (pcd)
-            pcdItem = std::static_pointer_cast<CdsItem>(pcd);
+            pcdItem = std::dynamic_pointer_cast<CdsItem>(pcd);
 
         // update mimetype
         auto mimetype = ScriptNamedProperty(ctx, "mimetype").getStringValue();
@@ -992,7 +992,7 @@ void Script::cdsObject2dukObject(const std::shared_ptr<CdsObject>& obj)
 
     // setting legacy metadata
 
-    auto item = std::static_pointer_cast<CdsItem>(obj);
+    auto item = std::dynamic_pointer_cast<CdsItem>(obj);
     auto metaGroups = obj->getMetaGroups();
     {
         duk_push_object(ctx);
