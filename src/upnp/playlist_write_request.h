@@ -22,6 +22,8 @@
 #define GERBERA_PLAYLIST_WRITE_REQUEST_H
 
 #ifdef HAVE_JS
+#include "upnp/upnp_common.h"
+
 #include <initializer_list>
 #include <memory>
 #include <pugixml.hpp>
@@ -37,6 +39,7 @@ class Database;
 enum class PlaylistAction {
     Create,
     Append,
+    AppendBatch,
     Reorder,
     Update,
     Move,
@@ -48,8 +51,9 @@ class PlaylistWriteRequest {
 public:
     PlaylistWriteRequest(const ActionRequest& request, std::shared_ptr<Database> database, PlaylistAction action);
 
-    std::shared_ptr<CdsObject> parent(const std::string& name = "ContainerID") const;
+    std::shared_ptr<CdsObject> parent(const std::string& name = UPNP_ARG_CONTAINER_ID) const;
     std::shared_ptr<CdsObject> item() const;
+    std::vector<std::shared_ptr<CdsObject>> sources() const;
     int replacement() const;
     std::pair<std::string, bool> creationMetadata() const;
     std::vector<int> order(const std::string& name) const;
@@ -58,7 +62,7 @@ private:
     static bool hasSimpleContent(pugi::xml_node node);
     static int objectID(std::string_view value);
     void requireArguments(std::initializer_list<std::string> names) const;
-    std::shared_ptr<CdsObject> loadObject(const std::string& name, int error) const;
+    std::shared_ptr<CdsObject> loadObject(int id, int error) const;
 
     std::shared_ptr<Database> database;
     std::string group;

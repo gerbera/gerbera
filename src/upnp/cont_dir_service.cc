@@ -52,6 +52,7 @@
 #include "upnp/clients.h"
 #include "upnp/compat.h"
 #include "upnp/quirks.h"
+#include "upnp/upnp_common.h"
 #include "upnp/xml_builder.h"
 #include "util/tools.h"
 
@@ -86,12 +87,13 @@ ContentDirectoryService::ContentDirectoryService(std::shared_ptr<Content> conten
         { "X_GetObjectIDfromIndex", [this](ActionRequest& r) { doSamsungGetObjectIDfromIndex(r); } },
         { "X_GetIndexfromRID", [this](ActionRequest& r) { doSamsungGetIndexfromRID(r); } },
 #ifdef HAVE_JS
-        { "CreateObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Create); } },
-        { "DestroyObject", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Destroy); } },
-        { "X_gerbera.io_ReorderPlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Reorder); } },
-        { "X_gerbera.io_UpdatePlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Update); } },
-        { "X_gerbera.io_MovePlaylist", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Move); } },
-        { "CreateReference", [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Append); } },
+        { UPNP_ACTION_CREATE_OBJECT, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Create); } },
+        { UPNP_ACTION_DESTROY_OBJECT, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Destroy); } },
+        { UPNP_ACTION_REORDER_PLAYLIST, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Reorder); } },
+        { UPNP_ACTION_UPDATE_PLAYLIST, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Update); } },
+        { UPNP_ACTION_MOVE_PLAYLIST, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Move); } },
+        { UPNP_ACTION_CREATE_REFERENCE, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Append); } },
+        { UPNP_ACTION_APPEND_PLAYLIST, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::AppendBatch); } },
 #endif
     };
     titleSegments = this->config->getArrayOption(ConfigVal::UPNP_SEARCH_ITEM_SEGMENTS);
@@ -108,17 +110,18 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
         throw UpnpException(UPNP_SOAP_E_INVALID_ACTION, "Invalid Action");
 
     const PlaylistWriteRequest args(request, database, action);
+    const bool appending = action == PlaylistAction::Append || action == PlaylistAction::AppendBatch;
     const auto invalid = action == PlaylistAction::Create ? UpnpException(UPNP_E_BAD_METADATA, "Bad metadata")
-        : action == PlaylistAction::Append                ? UpnpException(UPNP_E_NO_SUCH_ID, "Invalid reference item")
+        : appending                                       ? UpnpException(UPNP_E_NO_SUCH_ID, "Invalid reference item")
                                                           : UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid playlist order");
     auto response = xmlBuilder->createResponse(request.getActionName(), UPNP_DESC_CDS_SERVICE_TYPE);
     auto result = response->document_element();
     const bool objectTarget = action == PlaylistAction::Destroy || action == PlaylistAction::Move;
     const auto missing = objectTarget ? UPNP_E_NO_SUCH_ID : UPNP_E_NO_SUCH_CONTAINER;
-    const auto restricted = action == PlaylistAction::Create || action == PlaylistAction::Append
+    const auto restricted = action == PlaylistAction::Create || appending
         ? UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object")
         : UpnpException(UPNP_E_RESTRICTED_OBJECT, "Restricted object");
-    bool editingEntries = action == PlaylistAction::Reorder || action == PlaylistAction::Update;
+    bool editingEntries = action == PlaylistAction::Reorder || action == PlaylistAction::Update || action == PlaylistAction::AppendBatch;
     try {
         const auto target = objectTarget ? args.item() : args.parent();
         const auto occurrenceParent = action == PlaylistAction::Destroy ? catalog->occurrenceParent(target) : nullptr;
@@ -134,25 +137,30 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
                 throw restricted;
             const auto created = content->createPlaylist(parent, title, folder);
             std::static_pointer_cast<CdsContainer>(created)->setChildCount(0);
-            result.append_child("ObjectID").text().set(created->getID());
+            result.append_child(UPNP_ARG_OBJECT_ID).text().set(created->getID());
             result.append_child("Result").text().set(xmlBuilder->renderDidl({ created }, { "*" }, stringLimit, quirks).c_str());
         } else {
             const auto playlist = catalog->source(parent);
             if (!playlist || !quirks->isVisible(playlist->getLocation()))
                 throw restricted;
-            if (action == PlaylistAction::Append) {
-                const auto item = args.item();
-                if (!item->isPureItem() || !quirks->isVisible(item->getLocation()))
-                    throw UpnpException(UPNP_E_NO_SUCH_ID, "No such object");
-                result.append_child("NewID").text().set(content->appendPlaylistReference(parent, item));
+            if (appending) {
+                const auto sources = args.sources();
+                for (const auto& item : sources) {
+                    if (!item->isPureItem() || !quirks->isVisible(item->getLocation()))
+                        throw UpnpException(UPNP_E_NO_SUCH_ID, UPNP_MSG_NO_SUCH_OBJECT);
+                }
+                if (action == PlaylistAction::Append)
+                    result.append_child(UPNP_ARG_NEW_ID).text().set(content->appendPlaylistReference(parent, sources.front()));
+                else
+                    content->appendPlaylistReferences(parent, args.order(UPNP_ARG_EXPECTED_ORDER), sources);
             } else if (action == PlaylistAction::Move) {
-                const auto destination = args.parent("DestinationID");
+                const auto destination = args.parent(UPNP_ARG_DESTINATION_ID);
                 if (!catalog->isRoot(destination) || !quirks->isVisible(destination->getLocation())
                     || !quirks->isVisible(destination->getLocation() / playlist->getLocation().filename()))
                     throw restricted;
-                result.append_child("NewID").text().set(content->movePlaylist(parent, destination, args.replacement()));
+                result.append_child(UPNP_ARG_NEW_ID).text().set(content->movePlaylist(parent, destination, args.replacement()));
             } else if (editingEntries) {
-                content->updatePlaylist(parent, args.order("ExpectedOrder"), args.order("NewOrder"), action == PlaylistAction::Update);
+                content->updatePlaylist(parent, args.order(UPNP_ARG_EXPECTED_ORDER), args.order(UPNP_ARG_NEW_ORDER), action == PlaylistAction::Update);
             } else if (occurrenceParent) {
                 editingEntries = true;
                 if (!quirks->isVisible(target->getLocation()))
@@ -190,7 +198,7 @@ void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAc
             throw UpnpException(UPNP_E_PLAYLIST_CHANGED, "Playlist changed; browse it again");
         throw UpnpException(UPNP_E_ACTION_FAILED, "Playlist write failed");
     } catch (const ObjectNotFoundException&) {
-        throw UpnpException(missing, "No such object");
+        throw UpnpException(missing, UPNP_MSG_NO_SUCH_OBJECT);
     } catch (const std::runtime_error& e) {
         log_warning("Playlist write failed: {}", EX(e));
         throw UpnpException(UPNP_E_ACTION_FAILED, "Playlist write failed");
@@ -214,7 +222,7 @@ void ContentDirectoryService::doBrowse(ActionRequest& request)
 #endif
 
     // prepare browse parameters
-    std::string objID = reqRoot.child("ObjectID").text().as_string();
+    std::string objID = reqRoot.child(UPNP_ARG_OBJECT_ID).text().as_string();
     std::string browseFlag = reqRoot.child("BrowseFlag").text().as_string();
     int startingIndex = stoiString(reqRoot.child("StartingIndex").text().as_string());
     std::string filter = reqRoot.child("Filter").text().as_string();
@@ -301,7 +309,7 @@ void ContentDirectoryService::doSearch(ActionRequest& request)
 #endif
 
     // prepare search parameters
-    std::string containerID = reqRoot.child("ContainerID").text().as_string();
+    std::string containerID = reqRoot.child(UPNP_ARG_CONTAINER_ID).text().as_string();
     std::string searchCriteria = reqRoot.child("SearchCriteria").text().as_string();
     int startingIndex = stoiString(reqRoot.child("StartingIndex").text().as_string());
     std::string filter = reqRoot.child("Filter").text().as_string();

@@ -20,6 +20,7 @@
 
 #include "open_playlist.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
 #include <system_error>
@@ -168,13 +169,18 @@ void OpenPlaylist::rewrite(const std::string& before, const std::string& revised
 
 void OpenPlaylist::overwrite(const std::string& before, const std::string& bytes, std::size_t& completed, off_t& length) const
 {
-    while (completed < bytes.size()) {
-        auto n = ::pwrite(file.fd, bytes.data() + completed, bytes.size() - completed, completed);
+    // Appends need only write the new suffix. Keep the actual length for rollback after a short write.
+    const bool appending = bytes.size() > before.size() && bytes.compare(0, before.size(), before) == 0;
+    auto offset = appending ? before.size() : completed;
+    while (offset < bytes.size()) {
+        auto n = ::pwrite(file.fd, bytes.data() + offset, bytes.size() - offset, offset);
         if (n < 0 && errno == EINTR)
             continue;
         if (n <= 0)
             throw std::system_error(n < 0 ? errno : EIO, std::generic_category(), "Write playlist entries");
-        completed += n;
+        offset += n;
+        completed = offset;
+        length = std::max(length, static_cast<off_t>(completed));
     }
     const auto newSize = static_cast<off_t>(bytes.size());
     if (newSize < length) {

@@ -184,6 +184,8 @@ public:
     virtual std::shared_ptr<CdsObject> createPlaylist(const std::shared_ptr<CdsObject>& parent, const std::string& title, bool folder = false) = 0;
     /// @brief Append a local media occurrence and return its ID in the requested view.
     virtual int appendPlaylistReference(const std::shared_ptr<CdsObject>& parent, const std::shared_ptr<CdsObject>& source) = 0;
+    /// @brief Append all sources in order if the playlist still contains the expected occurrences.
+    virtual void appendPlaylistReferences(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<std::shared_ptr<CdsObject>>& sources) = 0;
     /// @brief Persist the supplied order of occurrences and synchronize all views.
     virtual void updatePlaylist(const std::shared_ptr<CdsObject>& parent, const std::vector<int>& expected, const std::vector<int>& desired, bool allowRemoval) = 0;
     /// @brief Move a playlist, replacing only an explicitly identified destination.

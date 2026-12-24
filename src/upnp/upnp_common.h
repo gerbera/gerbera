@@ -108,6 +108,27 @@
 #define UPNP_DESC_CDS_CONTROL_URL "/upnp/control/cds"
 #define UPNP_DESC_CDS_EVENT_URL "/upnp/event/cds"
 
+#define UPNP_ACTION_CREATE_OBJECT "CreateObject"
+#define UPNP_ACTION_CREATE_REFERENCE "CreateReference"
+#define UPNP_ACTION_APPEND_PLAYLIST "X_gerbera.io_AppendPlaylist"
+#define UPNP_ACTION_DESTROY_OBJECT "DestroyObject"
+#define UPNP_ACTION_REORDER_PLAYLIST "X_gerbera.io_ReorderPlaylist"
+#define UPNP_ACTION_UPDATE_PLAYLIST "X_gerbera.io_UpdatePlaylist"
+#define UPNP_ACTION_MOVE_PLAYLIST "X_gerbera.io_MovePlaylist"
+
+#define UPNP_ARG_NEW_ID "NewID"
+#define UPNP_ARG_DESTINATION_ID "DestinationID"
+#define UPNP_ARG_REPLACE_ID "ReplaceID"
+#define UPNP_ARG_ELEMENTS "Elements"
+#define UPNP_ARG_CONTAINER_ID "ContainerID"
+#define UPNP_ARG_OBJECT_ID "ObjectID"
+#define UPNP_ARG_OBJECT_IDS "ObjectIDs"
+#define UPNP_ARG_EXPECTED_ORDER "ExpectedOrder"
+#define UPNP_ARG_NEW_ORDER "NewOrder"
+
+#define UPNP_MSG_NO_SUCH_CONTAINER "No such container"
+#define UPNP_MSG_NO_SUCH_OBJECT "No such object"
+
 #define UPNP_DESC_ICON_PNG_MIMETYPE "image/png"
 #define UPNP_DESC_ICON_BMP_MIMETYPE "image/x-ms-bmp"
 #define UPNP_DESC_ICON_JPG_MIMETYPE "image/jpeg"
