@@ -49,6 +49,10 @@ if((WITH_TAGLIB OR WITH_AVCODEC) AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
                                        test_writable_playlist.cc)
     target_compile_definitions(testcontent PRIVATE GERBERA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
+    if(WITH_JS)
+        target_sources(testcontent PRIVATE test_cuesheet_import.cc)
+    endif()
+
     if(WITH_JS AND WITH_CURL)
         target_sources(testcontent PRIVATE test_writable_playlist_service.cc)
     endif()
