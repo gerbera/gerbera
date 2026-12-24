@@ -68,10 +68,10 @@ fs::path UpnpDescHandler::getPath(const std::shared_ptr<Quirks>& quirks, std::st
     auto webroot = config->getOption(ConfigVal::SERVER_WEBROOT);
     auto webFile = fs::weakly_canonical(fmt::format("{}{}", webroot, path));
     if (!startswith(webFile.string(), webroot)) {
-        log_error("Security Attack: File access blocked! {}", webFile);
+        log_error("Security Attack: File access blocked! {}", webFile.string());
         return {};
     }
-    log_debug("Upnp: file: {}", webFile);
+    log_debug("Upnp: file: {}", webFile.string());
     return webFile;
 }
 
@@ -79,7 +79,7 @@ bool UpnpDescHandler::getInfo(const char* filename, UpnpFileInfo* info)
 {
     auto webFile = getPath(quirks, filename);
     if (webFile.empty()) {
-        log_error("Security Attack: File access blocked! {}", webFile);
+        log_error("Security Attack: File access blocked! {}", webFile.string());
         UpnpFileInfo_set_FileLength(info, -1);
         UpnpFileInfo_set_ContentType(info, "text/html");
         UpnpFileInfo_set_IsReadable(info, -1);
