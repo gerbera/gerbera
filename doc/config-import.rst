@@ -3436,7 +3436,7 @@ Taglib
 Configure ``taglib`` settings used for audio file analysis.
 
 The keywords are those defined in the specifications, e.g.
-`ID3v2.4 <https://id3.org/id3v2.4.0-frames>`__ or `Vorbis comments. <https://www.xiph.org/vorbis/doc/v-comment.htm>`__
+`ID3v2.4 <https://id3.org/id3v2.4.0-frames>`__ or `Vorbis comments. <https://www.xiph.org/vorbis/doc/v-comment.html>`__
 We do not perform any extra checking, so you could try to use any string as a keyword - if it does not exist in the tag
 nothing bad will happen.
 
@@ -3446,7 +3446,7 @@ Here is a list of some extra keywords not beeing part of UPnP:
 
 - **Vorbis / FLAC**: ALBUMSORT, ARTISTS, CATALOGNUMBER, COMPOSERSORT, ENCODEDBY, LYRICIST, ORIGINALDATE, PRODUCER, RELEASETYPE, REMIXER, TITLESORT, WORK, ...
 
-- any other user defined keyword, for APEv2 or iTunes MP4, see e.g. `table of mapping <https://picard.musicbrainz.org/docs/mappings>`__ between various tagging formats at MusicBrainz.
+- any other user defined keyword, for APEv2 or iTunes MP4, see e.g. `table of mapping <https://picard-docs.musicbrainz.org/en/latest/appendices/tag_mapping.html>`__ between various tagging formats at MusicBrainz.
 
 A sample configuration for the example described above would be:
 
