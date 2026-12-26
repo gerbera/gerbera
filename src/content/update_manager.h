@@ -44,14 +44,17 @@
 // forward declaration
 class Config;
 class Database;
-class Server;
+class Gerbera;
 
 #define FLUSH_ASAP 2
 #define FLUSH_SPEC 1
 
 class UpdateManager {
 public:
-    UpdateManager(std::shared_ptr<Config> config, std::shared_ptr<Database> database, std::shared_ptr<Server> server);
+    UpdateManager(
+        std::shared_ptr<Config> config,
+        std::shared_ptr<Database> database,
+        std::shared_ptr<Gerbera> server);
     virtual ~UpdateManager();
 
     UpdateManager(const UpdateManager&) = delete;
@@ -66,7 +69,7 @@ public:
 protected:
     std::shared_ptr<Config> config;
     std::shared_ptr<Database> database;
-    std::shared_ptr<Server> server;
+    std::shared_ptr<Gerbera> server;
 
     std::unique_ptr<StdThreadRunner> threadRunner;
 

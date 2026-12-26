@@ -81,7 +81,7 @@ public:
     /// @param filename Requested URL
     /// @param info \c UpnpFileInfo structure, quite similar to \c statbuf.
     /// @return \c true if there was client info available
-    virtual bool getInfo(const char* filename, UpnpFileInfo* info) = 0;
+    virtual bool getInfo(const std::string& filename, UpnpFileInfo* info) = 0;
 
     /// @brief Prepares the output buffer and calls the process function.
     /// @param filename Requested URL
@@ -89,10 +89,12 @@ public:
     /// @param mode either UPNP_READ or UPNP_WRITE
     /// @return the appropriate IOHandler for the request.
     virtual std::unique_ptr<IOHandler> open(
-        const char* filename,
+        const std::string& filename,
         const std::shared_ptr<Quirks>& quirks,
         UpnpOpenFileMode_t mode)
         = 0;
+
+    virtual std::string decode(const std::string_view& filename) const;
 
     std::shared_ptr<CdsObject> loadObject(const std::map<std::string, std::string>& params) const;
 

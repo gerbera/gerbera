@@ -37,7 +37,7 @@
 #include <csignal>
 
 #include "database/database.h"
-#include "server.h"
+#include "gerbera.h"
 #include "upnp/upnp_common.h"
 #include "util/grb_time.h"
 
@@ -47,7 +47,10 @@ static constexpr auto minSleep = std::chrono::milliseconds(1);
 #define MAX_OBJECT_IDS 1000
 #define MAX_OBJECT_IDS_OVERLOAD 30
 
-UpdateManager::UpdateManager(std::shared_ptr<Config> config, std::shared_ptr<Database> database, std::shared_ptr<Server> server)
+UpdateManager::UpdateManager(
+    std::shared_ptr<Config> config,
+    std::shared_ptr<Database> database,
+    std::shared_ptr<Gerbera> server)
     : config(std::move(config))
     , database(std::move(database))
     , server(std::move(server))

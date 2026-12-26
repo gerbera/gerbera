@@ -67,7 +67,7 @@ static std::vector<std::size_t> ITEM_PATH_NEW = {};
 const std::string_view Web::ConfigLoad::PAGE = "config_load";
 
 Web::ConfigLoad::ConfigLoad(const std::shared_ptr<Content>& content,
-    const std::shared_ptr<Server>& server,
+    const std::shared_ptr<Gerbera>& server,
     const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
     const std::shared_ptr<Quirks>& quirks)
     : PageRequest(content, server, xmlBuilder, quirks)

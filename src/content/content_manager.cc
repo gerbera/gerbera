@@ -94,7 +94,7 @@
 #include <unordered_set>
 
 ContentManager::ContentManager(const std::shared_ptr<Context>& context,
-    const std::shared_ptr<Server>& server, std::shared_ptr<Timer> timer)
+    const std::shared_ptr<Gerbera>& server, std::shared_ptr<Timer> timer)
     : config(context->getConfig())
     , mime(context->getMime())
     , database(context->getDatabase())

@@ -51,7 +51,7 @@ DeviceDescriptionHandler::DeviceDescriptionHandler(const std::shared_ptr<Content
     deviceDescription = renderDeviceDescription(ip, port, nullptr);
 }
 
-bool DeviceDescriptionHandler::getInfo(const char* filename, UpnpFileInfo* info)
+bool DeviceDescriptionHandler::getInfo(const std::string& filename, UpnpFileInfo* info)
 {
     log_debug("Device description requested {}", filename);
 
@@ -69,7 +69,7 @@ bool DeviceDescriptionHandler::getInfo(const char* filename, UpnpFileInfo* info)
 }
 
 std::unique_ptr<IOHandler> DeviceDescriptionHandler::open(
-    const char* filename,
+    const std::string& filename,
     const std::shared_ptr<Quirks>& quirks,
     UpnpOpenFileMode_t mode)
 {

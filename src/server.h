@@ -34,6 +34,8 @@
 #ifndef __SERVER_H__
 #define __SERVER_H__
 
+#include "gerbera.h"
+
 #include "upnp/compat.h"
 
 #include <memory>
@@ -64,7 +66,7 @@ class SessionManager;
 
 /// @brief Provides methods to initialize and shutdown
 /// and to retrieve various information about the server.
-class Server : public std::enable_shared_from_this<Server> {
+class Server : public Gerbera, public std::enable_shared_from_this<Server> {
 public:
     explicit Server(std::shared_ptr<Config> config);
 
@@ -79,13 +81,13 @@ public:
         const std::shared_ptr<ConfigDefinition>& definition,
         bool offln,
         bool dropDatabase,
-        bool initLastFM);
+        bool initLastFM) override;
 
     /// @brief Cleanup routine to shutdown the server.
     ///
     /// Unregisters the device with the SDK, shuts down the
     /// update manager task, database task, content manager.
-    void shutdown();
+    void shutdown() override;
 
     /// @brief Initializes UPnP portion, only ip or interface can be given
     ///
@@ -93,23 +95,23 @@ public:
     /// device description document. Initializes the UPnP SDK,
     /// sets up the virtual web server directories and registers
     /// web callbacks. Starts the update manager task.
-    void run();
+    void run() override;
 
     /// @brief Tells if the server is about to be terminated.
     ///
     /// This function returns true if the server is about to be
     /// terminated. This is the case when upnp_clean() was called.
     bool getShutdownStatus() const;
-    bool isRunning() const { return running; }
+    bool isRunning() const override { return running; }
 
-    void sendSubscriptionUpdate(const std::string& updateString, const std::string& serviceId);
+    void sendSubscriptionUpdate(const std::string& updateString, const std::string& serviceId) override;
 
     /// @brief get string for active ip
-    std::string getIp() const;
+    std::string getIp() const override;
     /// @brief get content manager
-    std::shared_ptr<Content> getContent() const { return content; }
+    std::shared_ptr<Content> getContent() const override { return content; }
     /// @brief get host string for CORS header
-    std::vector<std::string> getCorsHosts() const { return corsHosts; }
+    std::vector<std::string> getCorsHosts() const override { return corsHosts; }
 
 protected:
     std::shared_ptr<Config> config;

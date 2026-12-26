@@ -27,8 +27,8 @@
 #include "config/config.h"
 #include "config/config_val.h"
 #include "context.h"
+#include "gerbera.h"
 #include "iohandler/file_io_handler.h"
-#include "server.h"
 #include "upnp/headers.h"
 #include "upnp/quirks.h"
 #include "util/grb_time.h"
@@ -37,9 +37,11 @@
 #include "util/tools.h"
 #include "util/url_utils.h"
 
-UIHandler::UIHandler(const std::shared_ptr<Content>& content,
-    const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder, const std::shared_ptr<Quirks>& quirks,
-    std::shared_ptr<Server> server)
+UIHandler::UIHandler(
+    const std::shared_ptr<Content>& content,
+    const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
+    const std::shared_ptr<Quirks>& quirks,
+    std::shared_ptr<Gerbera> server)
     : RequestHandler(content, xmlBuilder, quirks)
     , webRoot(config->getOption(ConfigVal::SERVER_WEBROOT))
     , uiEnabled(config->getBoolOption(ConfigVal::SERVER_UI_ENABLED))
@@ -49,6 +51,16 @@ UIHandler::UIHandler(const std::shared_ptr<Content>& content,
     , server(std::move(server))
 {
     replaceAllString(csp, "%HOSTS%", fmt::format("{}", fmt::join(this->server->getCorsHosts(), " ")));
+}
+
+std::string UIHandler::decode(const std::string_view& filename) const
+{
+    std::string path = filename.data();
+    if (path == "/") {
+        path = "/index.html";
+    }
+
+    return path;
 }
 
 std::string UIHandler::getMimeType(const fs::path& path) const
@@ -67,13 +79,17 @@ std::string UIHandler::getMimeType(const fs::path& path) const
     return defaultMimetype;
 }
 
-bool UIHandler::getInfo(const char* filename, UpnpFileInfo* info)
+bool UIHandler::isValidDir(const fs::path& webFile) const
 {
-    std::string path = filename;
-    if (path == "/") {
-        path = "/index.html";
-    }
+    static const auto docRoot = fs::weakly_canonical(webRoot / "doc");
+    static const auto devRoot = fs::weakly_canonical(webRoot / "dev");
+    static const auto devWeb = config->getOption(ConfigVal::SERVER_UI_DOCUMENTATION_SOURCE);
+    static const auto docWeb = config->getOption(ConfigVal::SERVER_UI_DOCUMENTATION_USER);
+    return isSubDir(webFile, webRoot) || isSubDir(webFile, docRoot) || isSubDir(webFile, devRoot) || (!devWeb.empty() && !startswith(devWeb, "http") && isSubDir(webFile, devWeb)) || (!docWeb.empty() && !startswith(docWeb, "http") && isSubDir(webFile, docWeb));
+}
 
+bool UIHandler::getInfo(const std::string& filename, UpnpFileInfo* info)
+{
     auto headers = Headers();
     headers.addHeader("Content-Security-Policy", csp);
     headers.addHeader("SameSite", "Lax");
@@ -82,7 +98,8 @@ bool UIHandler::getInfo(const char* filename, UpnpFileInfo* info)
         quirks->updateHeaders(headers);
     headers.writeHeaders(info);
 
-    if (!uiEnabled && !startswith(path, "/icons")) {
+    auto webFile = fs::weakly_canonical(fmt::format("{}{}", webRoot.string(), URLUtils::getFile(filename)));
+    if (!uiEnabled && !isSubDir(webFile, webRoot / "icons")) {
         log_warning("UI is disabled!");
         UpnpFileInfo_set_FileLength(info, -1);
         UpnpFileInfo_set_ContentType(info, "text/html");
@@ -91,8 +108,7 @@ bool UIHandler::getInfo(const char* filename, UpnpFileInfo* info)
         UpnpFileInfo_set_LastModified(info, currentTime().count());
         return quirks && quirks->getClient();
     }
-    auto webFile = fs::weakly_canonical(fmt::format("{}{}", webRoot, URLUtils::getFile(path)));
-    if (!startswith(webFile.string(), webRoot)) {
+    if (!isValidDir(webFile)) {
         log_error("Security Attack: File access blocked! {}", webFile.string());
         UpnpFileInfo_set_FileLength(info, -1);
         UpnpFileInfo_set_ContentType(info, "text/html");
@@ -118,19 +134,18 @@ bool UIHandler::getInfo(const char* filename, UpnpFileInfo* info)
 }
 
 std::unique_ptr<IOHandler> UIHandler::open(
-    const char* filename,
+    const std::string& filename,
     const std::shared_ptr<Quirks>& quirks,
     UpnpOpenFileMode_t mode)
 {
     log_debug("UI: requested {}", filename);
 
-    std::string path = filename;
-    if (path == "/") {
-        path = "/index.html";
+    auto webFile = fs::weakly_canonical(fmt::format("{}{}", webRoot.string(), URLUtils::getFile(filename)));
+    if (!uiEnabled && !isSubDir(webFile, webRoot / "icons")) {
+        log_warning("UI is disabled!");
+        return {};
     }
-
-    auto webFile = fs::weakly_canonical(fmt::format("{}{}", webRoot, URLUtils::getFile(path)));
-    if (!startswith(webFile.string(), webRoot)) {
+    if (!isValidDir(webFile)) {
         log_error("Security Attack: File access blocked! {}", webFile.string());
         return {};
     }

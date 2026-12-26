@@ -18,6 +18,7 @@
 - Bump serialize-javascript from 7.1.1 to 7.1.2 in /gerbera-web
 - Classify physical playlist files before generic audio/video mappings
 - Cleanup asx tests
+- Cleanup RequestHandlers and Server
 - Collect documentation updates
 - Configure album container names independently from audio titles
 - Configure audio display titles and conditional replacements
@@ -37,6 +38,7 @@
 - Fix CurlIOHandler buffer overflow on seeks beyond 2 GiB
 - Fix FFmpeg stream durations being out of scale or garbage when unknown
 - Fix folder handling for mt mode
+- Fix Forky package upload
 - Fix getValidUTF8CutPosition splitting multibyte characters
 - Fix hang when shutting down the SQLite thread
 - Fix hang when stopping Gerbera during startup
@@ -99,7 +101,7 @@
 - Update ReleaseDrafter Template after Version Bump
 - Update Sphinx to 9.2.0
 - Update to cxxopts-g720969
-- Update to ffmpegthumbnailer 2.4.1
+- Update to ffmpegthumbnailer 2.4.3
 - Update to fmt 12.2.1
 - Update to pupnp 22.4.1
 - Use album cover for named disc folders

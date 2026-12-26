@@ -39,7 +39,7 @@ class Config;
 class Database;
 class GrbNet;
 class Headers;
-class Server;
+class Gerbera;
 enum class ClientMatchType;
 struct ClientProfile;
 struct ClientObservation;
@@ -54,7 +54,7 @@ public:
     explicit ClientManager(
         std::shared_ptr<Config> config,
         std::shared_ptr<Database> database,
-        std::shared_ptr<Server> server);
+        std::shared_ptr<Gerbera> server);
 
     /// @brief reload predefined profiles and configuration values
     void refresh();
@@ -111,7 +111,7 @@ private:
     std::vector<ClientProfile> clientProfile;
     std::shared_ptr<Database> database;
     std::shared_ptr<Config> config;
-    std::shared_ptr<Server> server;
+    std::shared_ptr<Gerbera> server;
     std::chrono::hours cacheThreshold;
 };
 

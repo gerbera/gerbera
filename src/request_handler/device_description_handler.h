@@ -39,7 +39,7 @@ public:
         const std::shared_ptr<Quirks>& quirks,
         const std::string& ip, in_port_t port);
 
-    bool getInfo(const char* filename, UpnpFileInfo* info) override;
+    bool getInfo(const std::string& filename, UpnpFileInfo* info) override;
 
     /// @brief Prepares the output buffer and calls the process function.
     /// @param filename Requested URL
@@ -47,7 +47,7 @@ public:
     /// @param mode either UPNP_READ or UPNP_WRITE
     /// @return the appropriate IOHandler for the request.
     std::unique_ptr<IOHandler> open(
-        const char* filename,
+        const std::string& filename,
         const std::shared_ptr<Quirks>& quirks,
         UpnpOpenFileMode_t mode) override;
     std::string renderDeviceDescription(const std::string& ip, in_port_t port, const std::shared_ptr<Quirks>& quirks) const;

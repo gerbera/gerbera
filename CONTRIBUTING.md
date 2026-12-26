@@ -27,3 +27,11 @@ Some things that will increase the chance that your pull request is accepted:
 
 It is also a good idea to run cmake with`-DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="-Werror"`
 options for development.
+
+# Remarks on AI
+
+For those who love to engage their AI agents on gerbera code: if you spend time and credits on filing
+elaborate bug and security reports, spend a little more of each and create a PR. Also be as kind
+and tell you model to stay on short technical terms and refrain from providing details on all the
+stuff you did locally if it does not contribute to understanding the issue or code.
+**Team Gerbera is the Human In The Loop.**

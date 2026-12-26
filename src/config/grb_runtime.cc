@@ -30,7 +30,7 @@ Gerbera - https://gerbera.io/
 #include "config/config_val.h"
 #include "content/autoscan_setting.h"
 #include "content/content.h"
-#include "server.h"
+#include "gerbera.h"
 
 // those are needed for -u user and -d daemonize options
 #ifndef _GNU_SOURCE
@@ -715,7 +715,7 @@ void GerberaRuntime::handleConfigOptions(const std::shared_ptr<Config>& configMa
     handleAdditionalArgs(additionalArgs);
 }
 
-void GerberaRuntime::handleServerOptions(const std::shared_ptr<Server>& server)
+void GerberaRuntime::handleServerOptions(const std::shared_ptr<Gerbera>& server)
 {
     if (!options || !results)
         return;

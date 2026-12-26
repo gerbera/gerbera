@@ -77,7 +77,7 @@ protected:
 
 public:
     explicit Auth(const std::shared_ptr<Content>& content,
-        const std::shared_ptr<Server>& server,
+        const std::shared_ptr<Gerbera>& server,
         const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
         const std::shared_ptr<Quirks>& quirks);
 
@@ -102,7 +102,7 @@ class Directories : public PageRequest {
 public:
     explicit Directories(const std::shared_ptr<Content>& content,
         std::shared_ptr<ConverterManager> converterManager,
-        const std::shared_ptr<Server>& server,
+        const std::shared_ptr<Gerbera>& server,
         const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
         const std::shared_ptr<Quirks>& quirks);
 
@@ -126,7 +126,7 @@ class Files : public PageRequest {
 public:
     explicit Files(const std::shared_ptr<Content>& content,
         std::shared_ptr<ConverterManager> converterManager,
-        const std::shared_ptr<Server>& server,
+        const std::shared_ptr<Gerbera>& server,
         const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
         const std::shared_ptr<Quirks>& quirks);
 
@@ -283,7 +283,7 @@ public:
     /// @brief Constructor
     explicit Autoscan(
         const std::shared_ptr<Content>& content,
-        const std::shared_ptr<Server>& server,
+        const std::shared_ptr<Gerbera>& server,
         const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
         const std::shared_ptr<Quirks>& quirks);
 
@@ -434,7 +434,7 @@ protected:
 
 public:
     explicit ConfigLoad(const std::shared_ptr<Content>& content,
-        const std::shared_ptr<Server>& server,
+        const std::shared_ptr<Gerbera>& server,
         const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
         const std::shared_ptr<Quirks>& quirks);
 
@@ -453,7 +453,7 @@ protected:
 public:
     explicit ConfigSave(std::shared_ptr<Context> context,
         const std::shared_ptr<Content>& content,
-        const std::shared_ptr<Server>& server,
+        const std::shared_ptr<Gerbera>& server,
         const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
         const std::shared_ptr<Quirks>& quirks);
 

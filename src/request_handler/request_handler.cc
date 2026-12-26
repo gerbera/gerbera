@@ -42,6 +42,7 @@
 #include "upnp/quirks.h"
 #include "util/fmt_compat.h"
 #include "util/tools.h"
+#include "util/url_utils.h"
 
 RequestHandler::RequestHandler(std::shared_ptr<Content> content, std::shared_ptr<UpnpXMLBuilder> xmlBuilder, std::shared_ptr<Quirks> quirks)
     : content(std::move(content))
@@ -70,4 +71,9 @@ std::shared_ptr<CdsObject> RequestHandler::loadObject(const std::map<std::string
     }
 
     return database->loadObject(objectID, group);
+}
+
+std::string RequestHandler::decode(const std::string_view& filename) const
+{
+    return URLUtils::urlUnescape(filename);
 }

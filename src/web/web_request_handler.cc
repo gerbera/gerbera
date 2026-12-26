@@ -42,8 +42,8 @@
 #include "content/content.h"
 #include "context.h"
 #include "exceptions.h"
+#include "gerbera.h"
 #include "iohandler/mem_io_handler.h"
-#include "server.h"
 #include "upnp/compat.h"
 #include "upnp/headers.h"
 #include "upnp/quirks.h"
@@ -53,8 +53,9 @@
 
 namespace Web {
 
-WebRequestHandler::WebRequestHandler(const std::shared_ptr<Content>& content,
-    std::shared_ptr<Server> server,
+WebRequestHandler::WebRequestHandler(
+    const std::shared_ptr<Content>& content,
+    std::shared_ptr<Gerbera> server,
     const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
     const std::shared_ptr<Quirks>& quirks)
     : RequestHandler(content, xmlBuilder, quirks)
@@ -63,14 +64,19 @@ WebRequestHandler::WebRequestHandler(const std::shared_ptr<Content>& content,
 {
 }
 
+std::string WebRequestHandler::decode(const std::string_view& filename) const
+{
+    return filename.data();
+}
+
 std::string WebRequestHandler::getGroup() const
 {
     return quirks ? quirks->getGroup() : DEFAULT_CLIENT_GROUP;
 }
 
-bool WebRequestHandler::getInfo(const char* filename, UpnpFileInfo* info)
+bool WebRequestHandler::getInfo(const std::string& filename, UpnpFileInfo* info)
 {
-    if (!filename) {
+    if (filename.empty()) {
         return false;
     }
     this->filename = filename;
@@ -105,11 +111,11 @@ bool WebRequestHandler::getInfo(const char* filename, UpnpFileInfo* info)
 }
 
 std::unique_ptr<IOHandler> WebRequestHandler::open(
-    const char* filename,
+    const std::string& filename,
     const std::shared_ptr<Quirks>& quirks,
     UpnpOpenFileMode_t mode)
 {
-    if (!filename) {
+    if (filename.empty()) {
         Json::Value errorJson;
         errorJson["text"] = "Filename empty";
         errorJson["code"] = 800;
@@ -206,7 +212,7 @@ std::string WebRequestHandler::mapAutoscanType(AutoscanType type)
 std::unique_ptr<WebRequestHandler> createWebRequestHandler(
     const std::shared_ptr<Context>& context,
     const std::shared_ptr<Content>& content,
-    const std::shared_ptr<Server>& server,
+    const std::shared_ptr<Gerbera>& server,
     const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
     const std::shared_ptr<Quirks>& quirks,
     const std::string& page)
