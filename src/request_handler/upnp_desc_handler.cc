@@ -53,6 +53,11 @@ UpnpDescHandler::UpnpDescHandler(
 {
 }
 
+std::string UpnpDescHandler::decode(const std::string_view& filename) const
+{
+    return filename.data();
+}
+
 fs::path UpnpDescHandler::getPath(const std::shared_ptr<Quirks>& quirks, std::string path)
 {
     // This is a hack, we shouldnt need to do this, because SCPDURL is defined as being relative to the description doc
@@ -67,7 +72,7 @@ fs::path UpnpDescHandler::getPath(const std::shared_ptr<Quirks>& quirks, std::st
     }
     auto webroot = config->getOption(ConfigVal::SERVER_WEBROOT);
     auto webFile = fs::weakly_canonical(fmt::format("{}{}", webroot, path));
-    if (!startswith(webFile.string(), webroot)) {
+    if (!isSubDir(webFile, webroot)) {
         log_error("Security Attack: File access blocked! {}", webFile.string());
         return {};
     }
@@ -75,7 +80,7 @@ fs::path UpnpDescHandler::getPath(const std::shared_ptr<Quirks>& quirks, std::st
     return webFile;
 }
 
-bool UpnpDescHandler::getInfo(const char* filename, UpnpFileInfo* info)
+bool UpnpDescHandler::getInfo(const std::string& filename, UpnpFileInfo* info)
 {
     auto webFile = getPath(quirks, filename);
     if (webFile.empty()) {
@@ -98,7 +103,7 @@ bool UpnpDescHandler::getInfo(const char* filename, UpnpFileInfo* info)
 }
 
 std::unique_ptr<IOHandler> UpnpDescHandler::open(
-    const char* filename,
+    const std::string& filename,
     const std::shared_ptr<Quirks>& quirks,
     UpnpOpenFileMode_t mode)
 {

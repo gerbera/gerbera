@@ -288,6 +288,7 @@ add_library(
     src/database/sqlite3/sqlite_database.h
     src/exceptions.cc
     src/exceptions.h
+    src/gerbera.h
     src/iohandler/buffered_io_handler.cc
     src/iohandler/buffered_io_handler.h
     src/iohandler/curl_io_handler.cc

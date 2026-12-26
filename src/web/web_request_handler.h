@@ -41,7 +41,7 @@
 
 class ConfigValue;
 class GenericTask;
-class Server;
+class Gerbera;
 class UpnpXMLBuilder;
 enum class AutoscanType;
 enum class ConfigVal;
@@ -65,7 +65,7 @@ static constexpr auto SID = "GerberaSID";
 class WebRequestHandler : public RequestHandler {
 protected:
     std::shared_ptr<Web::SessionManager> sessionManager;
-    std::shared_ptr<Server> server;
+    std::shared_ptr<Gerbera> server;
 
     /// @brief Decoded URL parameters are stored as a dictionary.
     std::map<std::string, std::string> params;
@@ -105,7 +105,7 @@ public:
     /// @brief Constructor
     explicit WebRequestHandler(
         const std::shared_ptr<Content>& content,
-        std::shared_ptr<Server> server,
+        std::shared_ptr<Gerbera> server,
         const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
         const std::shared_ptr<Quirks>& quirks);
 
@@ -118,7 +118,7 @@ public:
     /// dynamic XML) we do not know the size of the data. This is of course different
     /// for the FileRequestHandler, where we can check the file and return all
     /// information about it.
-    bool getInfo(const char* filename, UpnpFileInfo* info) override;
+    bool getInfo(const std::string& filename, UpnpFileInfo* info) override;
 
     /// @brief Decodes the parameters from the filename (URL) and calls the internal open() function.
     /// @param filename The requested URL
@@ -126,9 +126,11 @@ public:
     /// @param mode either \c UPNP_READ or \c UPNP_WRITE
     /// @return the appropriate IOHandler for the request.
     std::unique_ptr<IOHandler> open(
-        const char* filename,
+        const std::string& filename,
         const std::shared_ptr<Quirks>& quirks,
         UpnpOpenFileMode_t mode) override;
+
+    std::string decode(const std::string_view& filename) const override;
 };
 
 /// @brief Chooses and creates the appropriate handler for processing the request.
@@ -142,7 +144,7 @@ public:
 std::unique_ptr<WebRequestHandler> createWebRequestHandler(
     const std::shared_ptr<Context>& context,
     const std::shared_ptr<Content>& content,
-    const std::shared_ptr<Server>& server,
+    const std::shared_ptr<Gerbera>& server,
     const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
     const std::shared_ptr<Quirks>& quirks,
     const std::string& page);

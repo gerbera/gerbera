@@ -130,7 +130,7 @@ std::shared_ptr<CdsObject> FileRequestHandler::loadFileObject(const std::map<std
 }
 
 bool FileRequestHandler::getInfo(
-    const char* filename,
+    const std::string& filename,
     UpnpFileInfo* info)
 {
     log_debug("Start: {}", filename);
@@ -570,7 +570,7 @@ std::unique_ptr<IOHandler> FileRequestHandler::openZip(
 }
 
 std::unique_ptr<IOHandler> FileRequestHandler::open(
-    const char* filename,
+    const std::string& filename,
     const std::shared_ptr<Quirks>& quirks,
     UpnpOpenFileMode_t mode)
 {

@@ -667,7 +667,7 @@ std::unique_ptr<RequestHandler> Server::createRequestHandler(
     const char* filename,
     const std::shared_ptr<Quirks>& quirks) const
 {
-    std::string link = URLUtils::urlUnescape(filename);
+    std::string link = URLUtils::urlUnescape(filename ? filename : "");
     log_debug("Filename: {}", filename);
 
     if (startswith(link, fmt::format("/{}", CONTENT_MEDIA_HANDLER))) {
@@ -676,6 +676,7 @@ std::unique_ptr<RequestHandler> Server::createRequestHandler(
 
     if (startswith(link, fmt::format("/{}", CONTENT_UI_HANDLER))) {
         auto&& parameters = URLUtils::getQuery(filename);
+        log_debug("Parameters: {}", parameters);
         auto params = URLUtils::dictDecode(parameters);
 
         auto it = params.find(URL_REQUEST_TYPE);
@@ -760,8 +761,8 @@ int Server::GetInfoCallback(
             return -1;
         }
         auto reqHandler = server->createRequestHandler(filename, quirks);
-        std::string link = URLUtils::urlUnescape(filename);
-        reqHandler->getInfo(startswith(link, fmt::format("/{}", CONTENT_UI_HANDLER)) ? filename : link.c_str(), info);
+        auto link = reqHandler->decode(filename ? filename : "");
+        reqHandler->getInfo(link, info);
         *requestCookie = client;
         return 0;
     } catch (const ServerShutdownException&) {
@@ -797,8 +798,8 @@ UpnpWebFileHandle Server::OpenCallback(
             return nullptr;
         }
         auto reqHandler = server->createRequestHandler(filename, quirks);
-        std::string link = URLUtils::urlUnescape(filename);
-        auto ioHandler = reqHandler->open(startswith(link, fmt::format("/{}", CONTENT_UI_HANDLER)) ? filename : link.c_str(), quirks, mode);
+        auto link = reqHandler->decode(filename ? filename : "");
+        auto ioHandler = reqHandler->open(link, quirks, mode);
         if (ioHandler) {
             ioHandler->open(mode);
             return ioHandler.release();

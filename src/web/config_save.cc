@@ -40,7 +40,7 @@ const std::string_view Web::ConfigSave::PAGE = "config_save";
 
 Web::ConfigSave::ConfigSave(std::shared_ptr<Context> context,
     const std::shared_ptr<Content>& content,
-    const std::shared_ptr<Server>& server,
+    const std::shared_ptr<Gerbera>& server,
     const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
     const std::shared_ptr<Quirks>& quirks)
     : PageRequest(content, server, xmlBuilder, quirks)

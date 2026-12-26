@@ -281,7 +281,7 @@ int main(int argc, char** argv, char** envp)
         sigset_t blockedMaskSet;
         sigfillset(&blockedMaskSet);
 
-        auto server = std::make_shared<Server>(configManager);
+        std::shared_ptr<Gerbera> server = std::make_shared<Server>(configManager);
 
         try {
             auto dropDatabase = runtime.getDropDatabase();

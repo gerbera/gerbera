@@ -76,7 +76,7 @@ else
     EBML="1.4.7"
     EXIV2="v0.28.9"
     EXIF="v0.6.26"
-    FFMPEGTHUMBNAILER="v2.4.2"
+    FFMPEGTHUMBNAILER="v2.4.3"
     FMT="12.2.1"
     GOOGLETEST="1.18.0"
     LASTFM="0.4.0"

@@ -84,7 +84,7 @@ sudo make install
 | [libexif]           | v0.6.21      | v0.6.24      | v0.6.26       | Optional      | JPEG Exif metadata               | Enabled  |
 | [libexiv2]          | v0.26        | v0.27.7      | v0.28.9       | Optional      | Exif, IPTC, XMP metadata         | Disabled |
 | [lastfmlib]         | 0.4.0        | 0.4.0        | 0.4.0         | Optional      | Enables scrobbling               | Disabled |
-| [ffmpegthumbnailer] | 2.1.1        | 2.2.3        | 2.4.2         | Optional      | Generate video/image thumbnails  | Disabled |
+| [ffmpegthumbnailer] | 2.1.1        | 2.2.3        | 2.4.3         | Optional      | Generate video/image thumbnails  | Disabled |
 | [libsystemd]        | 237          | 254          | 257           | Optional      | Interact with systemd            | Disabled |
 | inotify             |              |              |               | Optional      | Efficient file monitoring        | Enabled  |
 | [libzippp]          | v7.1-g8992d6 | v7.1-g8992d6 | v7.1-g7ed7b6  | Optional      | ZIP Package download             | Enabled  |

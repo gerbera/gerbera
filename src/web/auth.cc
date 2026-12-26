@@ -64,7 +64,7 @@ static bool checkToken(const std::string& token, const std::string& password, co
 }
 
 Web::Auth::Auth(const std::shared_ptr<Content>& content,
-    const std::shared_ptr<Server>& server,
+    const std::shared_ptr<Gerbera>& server,
     const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
     const std::shared_ptr<Quirks>& quirks)
     : PageRequest(content, server, xmlBuilder, quirks)

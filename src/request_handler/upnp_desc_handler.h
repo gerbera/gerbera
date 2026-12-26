@@ -34,13 +34,18 @@ class UpnpXMLBuilder;
 
 class UpnpDescHandler : public RequestHandler {
 public:
-    explicit UpnpDescHandler(const std::shared_ptr<Content>& content, const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder, const std::shared_ptr<Quirks>& quirks);
+    explicit UpnpDescHandler(
+        const std::shared_ptr<Content>& content,
+        const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
+        const std::shared_ptr<Quirks>& quirks);
 
-    bool getInfo(const char* filename, UpnpFileInfo* info) override;
+    bool getInfo(const std::string& filename, UpnpFileInfo* info) override;
     std::unique_ptr<IOHandler> open(
-        const char* filename,
+        const std::string& filename,
         const std::shared_ptr<Quirks>& quirks,
         UpnpOpenFileMode_t mode) override;
+
+    std::string decode(const std::string_view& filename) const override;
 
 private:
     std::string getServiceDescription(const std::string& path, const std::shared_ptr<Quirks>& quirks);

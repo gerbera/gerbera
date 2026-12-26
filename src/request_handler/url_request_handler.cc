@@ -53,7 +53,7 @@
 #include "content/onlineservice/online_service_helper.h"
 #endif
 
-bool URLRequestHandler::getInfo(const char* filename, UpnpFileInfo* info)
+bool URLRequestHandler::getInfo(const std::string& filename, UpnpFileInfo* info)
 {
     log_debug("start");
 
@@ -106,7 +106,7 @@ bool URLRequestHandler::getInfo(const char* filename, UpnpFileInfo* info)
 }
 
 std::unique_ptr<IOHandler> URLRequestHandler::open(
-    const char* filename,
+    const std::string& filename,
     const std::shared_ptr<Quirks>& quirks,
     UpnpOpenFileMode_t mode)
 {

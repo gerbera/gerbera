@@ -31,28 +31,32 @@
 #include <memory>
 #include <string>
 
-class Server;
+class Gerbera;
 class UpnpXMLBuilder;
 
 class UIHandler : public RequestHandler {
 public:
-    explicit UIHandler(const std::shared_ptr<Content>& content,
-        const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder, const std::shared_ptr<Quirks>& quirks,
-        std::shared_ptr<Server> server);
+    explicit UIHandler(
+        const std::shared_ptr<Content>& content,
+        const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
+        const std::shared_ptr<Quirks>& quirks,
+        std::shared_ptr<Gerbera> server);
 
-    bool getInfo(const char* filename, UpnpFileInfo* info) override;
+    bool getInfo(const std::string& filename, UpnpFileInfo* info) override;
     std::unique_ptr<IOHandler> open(
-        const char* filename,
+        const std::string& filename,
         const std::shared_ptr<Quirks>& quirks,
         UpnpOpenFileMode_t mode) override;
+    std::string decode(const std::string_view& filename) const override;
+    bool isValidDir(const fs::path& webFile) const;
 
 private:
-    std::string webRoot;
+    fs::path webRoot;
     bool uiEnabled;
     std::string csp;
     std::string defaultMimetype;
     std::map<std::string, std::string> extensionMimetypeMapping;
-    std::shared_ptr<Server> server;
+    std::shared_ptr<Gerbera> server;
 
     std::string getMimeType(const fs::path& path) const;
 };

@@ -63,7 +63,7 @@ public:
         const std::shared_ptr<Quirks>& quirks,
         std::shared_ptr<MetadataService> metadataService);
 
-    bool getInfo(const char* filename, UpnpFileInfo* info) override;
+    bool getInfo(const std::string& filename, UpnpFileInfo* info) override;
 
     /// @brief Prepares the output buffer and calls the process function.
     /// @param filename Requested URL
@@ -71,7 +71,7 @@ public:
     /// @param mode either UPNP_READ or UPNP_WRITE
     /// @return the appropriate IOHandler for the request.
     std::unique_ptr<IOHandler> open(
-        const char* filename,
+        const std::string& filename,
         const std::shared_ptr<Quirks>& quirks,
         UpnpOpenFileMode_t mode) override;
 

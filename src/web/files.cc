@@ -45,7 +45,7 @@ const std::string_view Web::Files::PAGE = "files";
 
 Web::Files::Files(const std::shared_ptr<Content>& content,
     std::shared_ptr<ConverterManager> converterManager,
-    const std::shared_ptr<Server>& server,
+    const std::shared_ptr<Gerbera>& server,
     const std::shared_ptr<UpnpXMLBuilder>& xmlBuilder,
     const std::shared_ptr<Quirks>& quirks)
     : PageRequest(content, server, xmlBuilder, quirks)

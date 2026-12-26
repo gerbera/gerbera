@@ -36,7 +36,7 @@ Gerbera - https://gerbera.io/
 
 class Config;
 class ConfigDefinition;
-class Server;
+class Gerbera;
 enum class ConfigLevel;
 enum class ContainerIconTheme;
 namespace spdlog {
@@ -121,7 +121,7 @@ public:
     /// @brief Handle command line options that are linked with configuration values
     void handleConfigOptions(const std::shared_ptr<Config>& configManager, const std::vector<ConfigOptionArgs>& additionalArgs);
     /// @brief Handle command line options that require a running server
-    void handleServerOptions(const std::shared_ptr<Server>& server);
+    void handleServerOptions(const std::shared_ptr<Gerbera>& server);
     /// @brief Release all loggers
     void shutdown();
     /// @brief send status to systemd
@@ -189,7 +189,7 @@ private:
     const cxxopts::ParseResult* results;
     std::shared_ptr<Config> configManager;
     std::shared_ptr<ConfigDefinition> definition;
-    std::shared_ptr<Server> server;
+    std::shared_ptr<Gerbera> server;
     std::vector<std::string> grbLoggers;
     std::shared_ptr<spdlog::logger> defaultLogger;
 
