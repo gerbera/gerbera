@@ -25,6 +25,7 @@
 #define __GERBERA_H__
 
 #include <memory>
+#include <netinet/in.h>
 #include <string>
 #include <vector>
 
@@ -72,6 +73,9 @@ public:
 
     /// @brief get string for active ip
     virtual std::string getIp() const = 0;
+
+    /// @brief get active port
+    virtual in_port_t getPort() const = 0;
 
     /// @brief get host string for CORS header
     virtual std::vector<std::string> getCorsHosts() const = 0;

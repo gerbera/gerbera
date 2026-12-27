@@ -399,6 +399,11 @@ ProcessIOHandler::~ProcessIOHandler()
     log_debug("Destroying ProcessIOHandler: terminating process, closing {}", this->path.c_str());
     unregisterAll();
 
+    // Close our end of the FIFO first: a process that is blocked writing to it
+    // would otherwise not react to SIGTERM
+    ::close(fd);
+    fd = 0;
+
     bool killed;
     if (mainProc) {
         killed = mainProc->kill();
@@ -407,8 +412,6 @@ ProcessIOHandler::~ProcessIOHandler()
     }
 
     killAll();
-
-    ::close(fd);
 
     fs::remove(path);
 
