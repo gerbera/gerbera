@@ -1855,7 +1855,7 @@ The first object that is added to the container determines the property (audio/i
    :default: ``3``
 ..
 
-   .. versionadded: HEAD
+   .. versionadded: 3.4.0
 
    Set the minimal number of items required to assign the container type during import.
    In order to assign a container-type, the number of items of the type must exceed the
@@ -2870,7 +2870,7 @@ In order to access special profiles you can specify a resource attribute with it
 mimetype exist, mappings with more details are preferred to simple from-to mappings.
 Resource attributes can be seen in the details page for an item on the web UI. The value must either match exactly the transformed value (incl. unit) or the raw value.
 
-.. versionadded:: HEAD
+.. versionadded:: 3.4.0
 
 The ffmpeg handler stores the transfer characteristics of the video in the resource attribute ``colorTransfer``,
 named as ffprobe names them: ``bt709``, ``smpte2084`` for HDR10 (PQ), ``arib-std-b67`` for HLG. HDR video can
@@ -3121,7 +3121,7 @@ apply the policy to existing library entries.
    :type: :confval:`Boolean`
    :required: false
    :default: ``no``
-.. versionadded:: HEAD
+.. versionadded:: 3.4.0
 
 With ``no`` or an omitted attribute, the existing TagLib property selection is
 unchanged. With ``yes``, Gerbera reads the integer ``tmpo`` atom and the iTunes
@@ -3141,7 +3141,7 @@ other configured metadata readers retain their normal fallback behaviour.
    :type: enum
    :required: false
    :default: ``bpm_tag``
-.. versionadded:: HEAD
+.. versionadded:: 3.4.0
 
 Allowed values are ``tmpo`` and ``bpm_tag``. This option only affects MP4 BPM
 selection when :confval:`prefer_highest_bpm_accuracy` is ``yes`` and both valid
@@ -3512,7 +3512,7 @@ Check all streams for metadata. Expect longer import times in case of large file
       :default: ``2048``
 
       .. versionadded:: 3.0.0
-      .. versionremoved:: HEAD Subtitles are read on request, not during import.
+      .. versionremoved:: 3.4.0 Subtitles are read on request, not during import.
       .. code-block:: xml
 
          subtitle-seek-size="4096"

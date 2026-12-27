@@ -411,7 +411,7 @@ Profile Attributes
       :default: ``0``
    ..
 
-      .. versionadded:: HEAD
+      .. versionadded:: 3.4.0
       .. code:: xml
 
          bitrate="10000000"

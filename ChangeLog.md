@@ -1,6 +1,6 @@
 ## Gerbera - UPnP AV Mediaserver.
 
-### HEAD
+### v3.4.0
 
 - Add bounded ASX playlist structures
 - Add config for search bracket nesting limit
