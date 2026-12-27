@@ -39,7 +39,6 @@
 #include "upnp/compat.h"
 
 #include <memory>
-#include <netinet/in.h>
 #include <string>
 #include <vector>
 
@@ -108,8 +107,13 @@ public:
 
     /// @brief get string for active ip
     std::string getIp() const override;
+
+    /// @brief get active port
+    in_port_t getPort() const override;
+
     /// @brief get content manager
     std::shared_ptr<Content> getContent() const override { return content; }
+
     /// @brief get host string for CORS header
     std::vector<std::string> getCorsHosts() const override { return corsHosts; }
 
@@ -160,9 +164,6 @@ protected:
     std::shared_ptr<UpnpXMLBuilder> upnpXmlBuilder;
     std::shared_ptr<UpnpXMLBuilder> webXmlBuilder;
     std::vector<std::unique_ptr<UpnpService>> serviceList;
-
-    /// @brief get active port
-    in_port_t getPort() const;
 
     /// @brief Dispatched an ActionRequest between the services.
     /// @param request Incoming ActionRequest.

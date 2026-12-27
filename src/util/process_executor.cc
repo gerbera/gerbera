@@ -98,21 +98,24 @@ bool ProcessExecutor::kill()
 
     log_debug("Sending SIGTERM to PID: {}", pid);
     ::kill(pid, SIGTERM);
-    std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (isAlive())
+        std::this_thread::sleep_for(std::chrono::seconds(1));
 
     if (!isAlive())
         return true;
 
     log_debug("Sending SIGINT to PID: {}", pid);
     ::kill(pid, SIGINT);
-    std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (isAlive())
+        std::this_thread::sleep_for(std::chrono::seconds(1));
 
     if (!isAlive())
         return true;
 
     log_debug("Sending SIGKILL to PID: {}", pid);
     ::kill(pid, SIGKILL);
-    std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (isAlive())
+        std::this_thread::sleep_for(std::chrono::seconds(1));
 
     return !isAlive();
 }

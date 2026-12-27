@@ -45,6 +45,7 @@
 - Fix import for non-media files
 - Fix import of configured ASF auxiliary attributes
 - Fix internal transcoding with ffmpeg
+- Fix internal transcoding waiting
 - Fix internal video (mpeg) transcoding
 - Fix main debian package name
 - Fix missing metadata owner during layout title updates
@@ -103,7 +104,7 @@
 - Update to cxxopts-g720969
 - Update to ffmpegthumbnailer 2.4.3
 - Update to fmt 12.2.1
-- Update to pupnp 22.4.1
+- Update to pupnp 22.5.0
 - Use album cover for named disc folders
 - Use fmt exception formatting
 - Wait for client grid rendering in browser tests

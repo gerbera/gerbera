@@ -46,7 +46,9 @@ class Config;
 class Context;
 class Content;
 class Database;
+class Gerbera;
 class IOHandler;
+class MetadataService;
 class Mime;
 class Quirks;
 class UpnpXMLBuilder;
@@ -97,6 +99,17 @@ public:
     virtual std::string decode(const std::string_view& filename) const;
 
     std::shared_ptr<CdsObject> loadObject(const std::map<std::string, std::string>& params) const;
+
+    static std::unique_ptr<RequestHandler> createRequestHandler(
+        const char* filename,
+        const std::string_view& DEVICE_DESCRIPTION_PATH,
+        const std::shared_ptr<Context>& context,
+        const std::shared_ptr<Content>& content,
+        const std::shared_ptr<UpnpXMLBuilder>& upnpXmlBuilder,
+        const std::shared_ptr<UpnpXMLBuilder>& webXmlBuilder,
+        const std::shared_ptr<Gerbera>& server,
+        const std::shared_ptr<MetadataService>& metadataService,
+        const std::shared_ptr<Quirks>& quirks);
 
 protected:
     std::shared_ptr<Content> content;

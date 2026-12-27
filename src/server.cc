@@ -46,10 +46,7 @@
 #include "iohandler/io_handler.h"
 #include "metadata/metadata_service.h"
 #include "request_handler/device_description_handler.h"
-#include "request_handler/file_request_handler.h"
 #include "request_handler/request_handler.h"
-#include "request_handler/ui_handler.h"
-#include "request_handler/upnp_desc_handler.h"
 #include "subscription_request.h"
 #include "upnp/client_manager.h"
 #include "upnp/clients.h"
@@ -64,13 +61,7 @@
 #include "util/mime.h"
 #include "util/string_converter.h"
 #include "util/tools.h"
-#include "util/url_utils.h"
 #include "web/session_manager.h"
-#include "web/web_request_handler.h"
-
-#ifdef HAVE_CURL
-#include "request_handler/url_request_handler.h"
-#endif
 
 #ifdef HAVE_FFMPEG
 #include "transcoding/soundtrack_cache.h"
@@ -667,51 +658,16 @@ std::unique_ptr<RequestHandler> Server::createRequestHandler(
     const char* filename,
     const std::shared_ptr<Quirks>& quirks) const
 {
-    std::string link = URLUtils::urlUnescape(filename ? filename : "");
-    log_debug("Filename: {}", filename);
-
-    if (startswith(link, fmt::format("/{}", CONTENT_MEDIA_HANDLER))) {
-        return std::make_unique<FileRequestHandler>(content, upnpXmlBuilder, quirks, metadataService);
-    }
-
-    if (startswith(link, fmt::format("/{}", CONTENT_UI_HANDLER))) {
-        auto&& parameters = URLUtils::getQuery(filename);
-        log_debug("Parameters: {}", parameters);
-        auto params = URLUtils::dictDecode(parameters);
-
-        auto it = params.find(URL_REQUEST_TYPE);
-        std::string rType = it != params.end() && !it->second.empty() ? it->second : "index";
-
-        return Web::createWebRequestHandler(context, content, self, webXmlBuilder, quirks, rType);
-    }
-
-    if (startswith(link, DEVICE_DESCRIPTION_PATH) || endswith(link, UPNP_DESC_DEVICE_DESCRIPTION)) {
-        return std::make_unique<DeviceDescriptionHandler>(content, upnpXmlBuilder, quirks, getIp(), getPort());
-    }
-
-    if (startswith(link, UPNP_DESC_SCPD_URL) || endswith(link, UPNP_DESC_CDS_SCPD_URL) || endswith(link, UPNP_DESC_CM_SCPD_URL) || endswith(link, UPNP_DESC_MRREG_SCPD_URL)) {
-        return std::make_unique<UpnpDescHandler>(content, upnpXmlBuilder, quirks);
-    }
-
-    if (link == "/" || startswith(link, "/index.html")
-        || startswith(link, "/favicon.ico")
-        || startswith(link, "/assets")
-        || startswith(link, "/vendor")
-        || startswith(link, "/doc")
-        || startswith(link, "/dev")
-        || startswith(link, "/js")
-        || startswith(link, "/css")
-        || startswith(link, "/icons")) {
-        return std::make_unique<UIHandler>(content, upnpXmlBuilder, quirks, self);
-    }
-
-#ifdef HAVE_CURL
-    if (startswith(link, fmt::format("/{}", CONTENT_ONLINE_HANDLER))) {
-        return std::make_unique<URLRequestHandler>(content, upnpXmlBuilder, quirks);
-    }
-#endif
-
-    throw_std_runtime_error("No valid handler type in {}", filename);
+    return RequestHandler::createRequestHandler(
+        filename,
+        DEVICE_DESCRIPTION_PATH,
+        context,
+        content,
+        upnpXmlBuilder,
+        webXmlBuilder,
+        self,
+        metadataService,
+        quirks);
 }
 
 std::shared_ptr<Quirks> Server::getQuirks(const UpnpFileInfo* info, bool isWeb) const
