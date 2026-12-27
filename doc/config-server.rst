@@ -923,7 +923,7 @@ digits.
    :required: false
    :default: unset (builtin functionality equals ``+upnp:class,+sort_key``)
 
-   .. versionadded:: HEAD
+   .. versionadded:: 3.4.0
    .. code-block:: xml
 
        sort-default="+sort_key"
@@ -1557,7 +1557,7 @@ String used to concatenate result segments as defined in ``search-item-result``
    :required: false
    :default: `32`
 
-   .. versionadded:: HEAD
+   .. versionadded:: 3.4.0
    .. code-block:: xml
 
        search-nesting-limit="16"

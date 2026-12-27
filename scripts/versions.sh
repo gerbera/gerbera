@@ -95,6 +95,6 @@ else
     LIBZIPPP="v7.1-1.10.1"
     CXXOPTS="3.3.1"
     CXXOPTS_COMMIT="720969c371063cc28b5b5de28f149c155a2e86bc"
-    UTF8CPP="5.0.1"
+    UTF8CPP="5.0.2"
 
 fi

@@ -239,7 +239,7 @@ If set to ``no`` all requests from a client are blocked.
    :default: ``yes``
 ..
 
-   .. versionadded:: HEAD
+   .. versionadded:: 3.4.0
    .. code:: xml
 
        unique="no"

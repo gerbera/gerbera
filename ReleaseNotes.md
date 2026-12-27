@@ -1,6 +1,6 @@
 # Gerbera - UPnP AV Mediaserver.
 
-## HEAD
+## v3.4.0
 
 This release was enabled by a huge community effort and contains a lot of
 improvements and stabilisations esp. for internal transcoding and playlists.
@@ -28,6 +28,7 @@ additions into you ``config.xml`` file
 - Seeking in transcoded streams
 - Support for WPL and XSPF playlists
 - Transcoding with constant bitrate for seeking
+- Writable playlist support
 - Separate Ubuntu/Debian packages containing documentation and icons in pkg.gerbera.io
 
 ### FIXES
@@ -38,13 +39,15 @@ additions into you ``config.xml`` file
 - Serveral fixes for playlist handling
 - Sorting of files in structured import
 - Client handling with many new clients
+- Several vulnarabilities to web UI and UPnP search
 
 ### Code Improvements
 
-- Update maximum versions of utf8cpp (5.0.1), cxxopts (3.3.1-g720969),
+- Update maximum versions of utf8cpp (5.0.2), cxxopts (3.3.1-g720969),
   pupnp (22.5.0), libpqxx (7.10.7), ffmpegthumbnailer (2.4.3),
   fmt (12.2.1), npupnp (6.3.3), cmake(4.5.1)
 - Build for ubuntu 26.10
+- Refactorings in ConfigSetup and RequestHandlers
 - Updated docker_entry script
 - Use formatting for exception from fmtlib >= 11
 

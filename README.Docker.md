@@ -30,11 +30,11 @@ able to access the container from the docker host with this method by default.
 
 # Transcoding Tools
 Transcoding tools are made available in a separate image with the `-transcoding` suffix,
-e.g. `gerbera/gerbera:3.3.0-transcoding`. It includes tools such as ffmpeg and vlc.
+e.g. `gerbera/gerbera:3.4.0-transcoding`. It includes tools such as ffmpeg and vlc.
 
 # Debug build
 A full debug build is available as separate image with the `-debug` suffix,
-e.g. `gerbera/gerbera:3.3.0-debug`. It is building most libraries and tools based on the latest supported versions.
+e.g. `gerbera/gerbera:3.4.0-debug`. It is building most libraries and tools based on the latest supported versions.
 
 # Environment Variables
 
@@ -60,7 +60,7 @@ $ docker run \
     --env PUID=1000 \
     --env PGID=1000 \
     -v /some/files:/mnt/content:ro \
-     gerbera/gerbera:3.3.0
+     gerbera/gerbera:3.4.0
 ```
 
 or for those that prefer docker-compose:
@@ -68,7 +68,7 @@ or for those that prefer docker-compose:
 ```yaml
 services:
   gerbera:
-    image: gerbera/gerbera:3.3.0
+    image: gerbera/gerbera:3.4.0
     container_name: gerbera
     network_mode: host
     environment:
@@ -98,7 +98,7 @@ $ docker run \
     --network=host \
     -v /some/files:/mnt/content:ro \
     -v /some/path/config.xml:/var/run/gerbera/config.xml \
-     gerbera/gerbera:3.3.0
+     gerbera/gerbera:3.4.0
 ```
 
 ## Keep config, database and runtime files outside
@@ -110,7 +110,7 @@ $ docker run \
     --env PGID=1000 \
     -v /some/files:/mnt/content:ro \
     -v /some/path:/var/run/gerbera \
-     gerbera/gerbera:3.3.0
+     gerbera/gerbera:3.4.0
 ```
 Gerbera runs as `PUID:PGID` and needs write access to `/some/path`: on startup the folder itself is handed to
 `PUID:PGID`, other files in it are left alone. If you change `PUID`/`PGID` later, start the container once with
@@ -126,7 +126,7 @@ $ docker run \
     --network=host \
     --expose <your-port>:<your-port> \
     -v /some/files:/mnt/content:ro \
-     gerbera/gerbera:3.3.0 gerbera --port <your-port> --config /var/run/gerbera/config.xml
+     gerbera/gerbera:3.4.0 gerbera --port <your-port> --config /var/run/gerbera/config.xml
 ```
 
 ## Overwrite default user and group id
@@ -141,7 +141,7 @@ $ docker run \
     --env PUID=<newuid> \
     --env PGID=<newgid> \
     -v /some/files:/mnt/content:ro \
-     gerbera/gerbera:3.3.0 gerbera --config /var/run/gerbera/config.xml
+     gerbera/gerbera:3.4.0 gerbera --config /var/run/gerbera/config.xml
 ```
 
 or with docker-compose:
@@ -149,7 +149,7 @@ or with docker-compose:
 ```yaml
 services:
   gerbera:
-    image: gerbera/gerbera:3.3.0
+    image: gerbera/gerbera:3.4.0
     network_mode: host
     environment:
       - PUID=<newuid>
@@ -184,7 +184,7 @@ $ docker run \
     --network=host \
     --env MARIADB_TLS_DISABLE_PEER_VERIFICATION=1 \
     -v /some/files:/mnt/content:ro \
-     gerbera/gerbera:3.3.0 gerbera --config /var/run/gerbera/config.xml
+     gerbera/gerbera:3.4.0 gerbera --config /var/run/gerbera/config.xml
 ```
 
 or with docker-compose:
@@ -192,7 +192,7 @@ or with docker-compose:
 ```yaml
 services:
   gerbera:
-    image: gerbera/gerbera:3.3.0
+    image: gerbera/gerbera:3.4.0
     network_mode: host
     environment:
       - MARIADB_TLS_DISABLE_PEER_VERIFICATION=1
