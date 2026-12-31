@@ -29,6 +29,7 @@
 #include "metadata/taglib_handler.h"
 #include "util/mime.h"
 #include "util/string_converter.h"
+#include "util/tools.h"
 
 #include "../mock/config_mock.h"
 
@@ -37,7 +38,9 @@
 #include <gtest/gtest.h>
 #include <pugixml.hpp>
 #ifdef HAVE_TAGLIB
+#include <asffile.h>
 #include <taglib.h>
+#include <tpropertymap.h>
 #endif
 
 static std::map<std::string, std::string> defaultMappings(ConfigVal option)
@@ -96,7 +99,7 @@ public:
             return defaultMappings(option);
 #ifdef HAVE_TAGLIB
         if (option == ConfigVal::IMPORT_LIBOPTS_ID3_METADATA_TAGS_LIST)
-            return { { "BPM", "upnp:beatsPerMinute" }, { "INITIALKEY", "upnp:initialKey" } };
+            return { { "BPM", "upnp:beatsPerMinute" }, { "INITIALKEY", "upnp:initialKey" }, { "GERBERA_ASF_NATIVE_TEST", "upnp:userAnnotation" } };
 #endif
 #ifdef HAVE_FFMPEG
         if (option == ConfigVal::IMPORT_LIBOPTS_FFMPEG_METADATA_TAGS_LIST)
@@ -168,6 +171,21 @@ protected:
         return item;
     }
 
+    fs::path makeAsfFixture()
+    {
+        temporaryFile = fs::temp_directory_path()
+            / ("gerbera-asf-" + generateRandomId() + ".wmv");
+        fs::copy_file("fixtures/multiple-genres.wmv", temporaryFile);
+        return temporaryFile;
+    }
+
+    void TearDown() override
+    {
+        if (!temporaryFile.empty())
+            fs::remove(temporaryFile);
+    }
+
+    fs::path temporaryFile;
     std::shared_ptr<Context> context;
 };
 
@@ -191,6 +209,92 @@ TEST_F(VideoTagLibMetadataTest, ReadsExistingAsfAndWmaMappings)
 {
     read("fixtures/multiple-genres.wmv", "video/x-ms-asf", "object.item.videoItem");
     read("fixtures/multiple-genres.wmv", "audio/x-ms-wma", "object.item.audioItem.musicTrack");
+}
+
+TEST_F(VideoTagLibMetadataTest, ImportsNativeAsfTextMetadata)
+{
+    const auto path = makeAsfFixture();
+    {
+        TagLib::ASF::File file(path.c_str());
+        ASSERT_TRUE(file.isValid());
+        auto* tag = file.tag();
+        ASSERT_NE(tag, nullptr);
+
+        tag->setAttribute("ORCHESTRA",
+            TagLib::ASF::Attribute(TagLib::String("Orchestra A")));
+        tag->addAttribute("ORCHESTRA",
+            TagLib::ASF::Attribute(TagLib::String("Orchestra B")));
+        tag->addAttribute("ORCHESTRA",
+            TagLib::ASF::Attribute(static_cast<unsigned int>(12345)));
+        tag->addAttribute("ORCHESTRA",
+            TagLib::ASF::Attribute(TagLib::String("")));
+
+        tag->setAttribute("GERBERA_ASF_NATIVE_TEST",
+            TagLib::ASF::Attribute(TagLib::String("Native metadata")));
+
+        ASSERT_TRUE(file.save());
+    }
+
+    {
+        TagLib::ASF::File file(path.c_str());
+        ASSERT_TRUE(file.isValid());
+        ASSERT_NE(file.tag(), nullptr);
+        const auto& attributes = file.tag()->attributeListMap();
+        ASSERT_TRUE(attributes.contains("ORCHESTRA"));
+        ASSERT_TRUE(attributes.contains("GERBERA_ASF_NATIVE_TEST"));
+
+        if (!file.properties()["ORCHESTRA"].isEmpty()
+            || !file.properties()["GERBERA_ASF_NATIVE_TEST"].isEmpty())
+            GTEST_SKIP() << "TagLib exposes test attributes through PropertyMap";
+    }
+
+    auto item = read(path, "audio/x-ms-wma",
+        "object.item.audioItem.musicTrack");
+
+    EXPECT_THAT(item->getMetaGroup(MetadataFields::M_ORCHESTRA),
+        ::testing::UnorderedElementsAre("Orchestra A", "Orchestra B"));
+
+    EXPECT_EQ(item->getMetaData("upnp:userAnnotation"), "Native metadata");
+}
+
+TEST_F(VideoTagLibMetadataTest, PreservesAsfPropertyMapAndIgnoresNonText)
+{
+    const auto path = makeAsfFixture();
+    {
+        TagLib::ASF::File file(path.c_str());
+        ASSERT_TRUE(file.isValid());
+        auto* tag = file.tag();
+        ASSERT_NE(tag, nullptr);
+
+        tag->removeItem("ORCHESTRA");
+        tag->setArtist("PropertyMap artist");
+
+        tag->setAttribute("ARTIST",
+            TagLib::ASF::Attribute(TagLib::String("Native fallback artist")));
+
+        tag->setAttribute("GERBERA_ASF_NATIVE_TEST",
+            TagLib::ASF::Attribute(static_cast<unsigned int>(12345)));
+
+        ASSERT_TRUE(file.save());
+    }
+
+    {
+        TagLib::ASF::File file(path.c_str());
+        ASSERT_TRUE(file.isValid());
+        ASSERT_FALSE(file.properties()["ARTIST"].isEmpty());
+
+        EXPECT_EQ(file.properties()["ARTIST"].front().to8Bit(true),
+            "PropertyMap artist");
+    }
+
+    auto item = read(path, "audio/x-ms-wma",
+        "object.item.audioItem.musicTrack");
+
+    EXPECT_EQ(item->getMetaData(MetadataFields::M_ARTIST),
+        "PropertyMap artist");
+
+    EXPECT_TRUE(item->getMetaGroup(MetadataFields::M_ORCHESTRA).empty());
+    EXPECT_TRUE(item->getMetaData("upnp:userAnnotation").empty());
 }
 
 TEST_F(VideoTagLibMetadataTest, PreservesRepeatedWebmGenres)
