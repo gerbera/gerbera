@@ -26,7 +26,7 @@ cmake_minimum_required(VERSION 3.19 FATAL_ERROR)
 
 # Only set for release tags. You should only see version "git" when built from a git snapshot
 # tarball
-set(GERBERA_VERSION "3.4.0")
+set(GERBERA_VERSION "git")
 
 project(
     Gerbera
