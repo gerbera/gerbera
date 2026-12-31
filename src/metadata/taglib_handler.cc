@@ -122,6 +122,37 @@ private:
 };
 #endif
 
+// Read native ASF text attributes when the PropertyMap has no value.
+static TagLib::StringList readPropertyValues(
+    const TagLib::File& file,
+    const std::string& key)
+{
+    auto values = file.properties()[key];
+
+    if (!values.isEmpty())
+        return values;
+
+    const auto* asf = dynamic_cast<const TagLib::ASF::File*>(&file);
+    if (!asf || !asf->tag())
+        return values;
+
+    const auto& attributes = asf->tag()->attributeListMap();
+    const auto it = attributes.find(key.c_str());
+
+    if (it == attributes.end())
+        return values;
+
+    for (const auto& attribute : it->second) {
+        if (attribute.type() != TagLib::ASF::Attribute::UnicodeType)
+            continue;
+
+        if (!attribute.toString().isEmpty())
+            values.append(attribute.toString());
+    }
+
+    return values;
+}
+
 static std::string readMp4Bpm(const TagLib::MP4::Tag& tag, BpmSource preferredSource)
 {
     const auto tmpo = tag.contains("tmpo") ? tag.item("tmpo").toInt() : 0;
@@ -272,7 +303,7 @@ void TagLibHandler::addField(
         // we have to use file.properties() instead of tag->properties()
         // because the latter returns incomplete properties
         // https://mail.kde.org/pipermail/taglib-devel/2015-May/002729.html
-        auto list = file.properties()[it->second];
+        auto list = readPropertyValues(file, it->second);
         if (list.isEmpty())
             return;
         for (auto&& entry : list) {
@@ -308,7 +339,7 @@ void TagLibHandler::addSpecialFields(
     auto sc = converterManager->i2i(); // sure is sure
 
     for (auto&& [key, meta] : metaTags) {
-        auto list = file.properties()[key];
+        auto list = readPropertyValues(file, key);
         if (preferHighestBpmAccuracy && key == "BPM") {
             const auto* mp4 = dynamic_cast<const TagLib::MP4::File*>(&file);
             if (mp4 && mp4->hasMP4Tag()) {
