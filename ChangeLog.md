@@ -1,5 +1,11 @@
 ## Gerbera - UPnP AV Mediaserver.
 
+### HEAD
+
+- Cleanup Upnp Error Handling in ContDirService
+- Fix crash when the database refuses a search
+- Fix import of native ASF metadata attributes
+
 ### v3.4.0
 
 - Add bounded ASX playlist structures

@@ -58,7 +58,7 @@ Decoding Dolby audio to FLAC does not restore lost detail or retain object
 metadata.
 
 The default profile above prepares a complete FLAC file on the first HTTP
-request, including HEAD. Browsing alone never starts a conversion. A long
+request, including header. Browsing alone never starts a conversion. A long
 concert may take several seconds to start. Compatible FLAC packets are copied
 without re-encoding when the channel count and sample rate are unchanged
 and no audio filter is requested. By default Gerbera retains the four most

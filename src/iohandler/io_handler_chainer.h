@@ -56,7 +56,7 @@ public:
     IOHandlerChainer(
         std::unique_ptr<IOHandler> readFrom,
         std::unique_ptr<IOHandler> writeTo,
-        unsigned int chunkSize);
+        std::size_t chunkSize);
     ~IOHandlerChainer() override
     {
         if (buf) {
@@ -76,7 +76,7 @@ protected:
 private:
     int status { 0 };
     std::byte* buf { nullptr };
-    int chunkSize;
+    std::size_t chunkSize;
     std::unique_ptr<IOHandler> readFrom;
     std::unique_ptr<IOHandler> writeTo;
 };

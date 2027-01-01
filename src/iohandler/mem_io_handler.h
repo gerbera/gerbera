@@ -43,7 +43,7 @@ class MemIOHandler : public IOHandler {
 protected:
     /// @brief buffer that is holding our data.
     char* buffer;
-    off_t length;
+    std::size_t length;
 
     /// @brief current offset in the buffer
     off_t pos { -1 };
@@ -52,7 +52,7 @@ public:
     /// @brief Initializes the internal buffer.
     /// @param buffer all operations will be done on this buffer.
     /// @param length size of the buffer
-    MemIOHandler(const void* buffer, int length);
+    MemIOHandler(const void* buffer, std::size_t length);
     explicit MemIOHandler(const std::string& str);
     ~MemIOHandler() override;
 
@@ -70,7 +70,7 @@ public:
 private:
     std::string_view getReadBuffer() const override
     {
-        return pos == 0 ? std::string_view(buffer, static_cast<std::size_t>(length)) : std::string_view {};
+        return pos == 0 ? std::string_view(buffer, length) : std::string_view {};
     }
 #endif
 };

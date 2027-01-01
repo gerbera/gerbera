@@ -84,6 +84,11 @@ private:
     void doSearch(ActionRequest& request);
 
 #ifdef HAVE_JS
+    /// @brief Create a Playlist in allowed location
+    void doPlaylistCreate(ActionRequest& request) const;
+    /// @brief Move a Playlist to another location
+    void doPlaylistMove(ActionRequest& request) const;
+    /// @brief Update Playlist
     void doPlaylistWrite(ActionRequest& request, PlaylistAction action) const;
 #endif
 
