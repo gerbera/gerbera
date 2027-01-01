@@ -306,17 +306,17 @@ std::string Sqlite3Database::handleError(const std::string& query, const std::st
     return fmt::format("SQLite3 ({}: {}): {}\n       Query: {}\n       Error: {}", sqlite3_errcode(db), sqlite3_extended_errcode(db), sqlite3_errmsg(db), query.empty() ? "unknown" : query, error.empty() ? "unknown" : error);
 }
 
-void Sqlite3Database::handleException(const std::exception& exc, const std::string& lineMessage, int sqliteErrorCode)
+void Sqlite3Database::handleException(const std::exception& exc, const std::string& lineMessage, bool recoverable)
 {
     if (!dbInitDone)
         throw_std_runtime_error("{}", EX(exc));
 
     bool rollbackFailed = false;
-    if (sqliteErrorCode == SQLITE_CONSTRAINT_FOREIGNKEY && !shutdownFlag) {
+    if (recoverable && !shutdownFlag) {
         try {
             rollback("");
         } catch (const std::exception& error) {
-            log_error("Failed to roll back foreign-key violation: {}", EX(error));
+            log_error("Failed to roll back refused statement: {}", EX(error));
             rollbackFailed = true;
         }
         if (!rollbackFailed)
@@ -347,14 +347,16 @@ void Sqlite3Database::handleException(const std::exception& exc, const std::stri
 
 std::shared_ptr<SQLResult> Sqlite3Database::select(const std::string& query)
 {
+    std::shared_ptr<SLSelectTask> stask;
     try {
         log_debug("Adding select to Queue: {}", query);
-        auto stask = std::make_shared<SLSelectTask>(query);
+        stask = std::make_shared<SLSelectTask>(query);
         addTask(stask);
         stask->waitForTask();
         return stask->getResult();
     } catch (const std::runtime_error& e) {
-        handleException(e, LINE_MESSAGE);
+        // e.g. a search that exceeds a limit of SQLite, the database itself is fine
+        handleException(e, LINE_MESSAGE, stask && stask->getSqliteErrorCode() == SQLITE_ERROR);
         return {};
     }
 }
@@ -392,7 +394,7 @@ void Sqlite3Database::execOnTable(std::string_view tableName, const std::string&
         addTask(etask);
         etask->waitForTask();
     } catch (const std::runtime_error& e) {
-        handleException(e, LINE_MESSAGE, etask ? etask->getSqliteErrorCode() : 0);
+        handleException(e, LINE_MESSAGE, etask && etask->getSqliteErrorCode() == SQLITE_CONSTRAINT_FOREIGNKEY);
     }
 }
 
@@ -406,7 +408,7 @@ int Sqlite3Database::exec(const std::string& query, const std::string& getLastIn
         etask->waitForTask();
         return getLastInsertId.empty() ? -1 : etask->getLastInsertId();
     } catch (const std::runtime_error& e) {
-        handleException(e, LINE_MESSAGE, etask ? etask->getSqliteErrorCode() : 0);
+        handleException(e, LINE_MESSAGE, etask && etask->getSqliteErrorCode() == SQLITE_CONSTRAINT_FOREIGNKEY);
         return -1;
     }
 }

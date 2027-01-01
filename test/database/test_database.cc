@@ -878,6 +878,29 @@ TEST_P(ForeignKeyRecoveryTest, FailedStatementRollsBackAndAcceptsFollowingTransa
     EXPECT_EQ(database->getChildCounts({ parent }).at(parent), 1);
 }
 
+TEST_P(ForeignKeyRecoveryTest, RefusedSelectThrowsAndDatabaseRemainsUsable)
+{
+    addFile(1);
+    SearchParam param { "0", R"(upnp:class derivedfrom "object.item")", "", 0, 0, false, "" };
+    ASSERT_EQ(database->search(param).size(), 1U);
+
+    auto sql = std::dynamic_pointer_cast<SQLDatabase>(database);
+    sql->beginTransaction("Refused select");
+    EXPECT_THROW(sql->select("SELECT \"id\" FROM \"missing_table\""), std::runtime_error);
+
+    if (GetParam().backend == ForeignKeyBackend::Sqlite) {
+        // at most 64 tables in a join
+        std::string criteria = R"(upnp:artist = "a")";
+        for (int i = 1; i < 60; ++i)
+            criteria += R"( and upnp:artist = "a")";
+        SearchParam refused { "0", criteria, "+upnp:album,+upnp:genre", 0, 0, false, "" };
+        EXPECT_THROW(database->search(refused), std::runtime_error);
+    }
+
+    EXPECT_EQ(database->search(param).size(), 1U);
+    EXPECT_NO_THROW(addFile(2));
+}
+
 INSTANTIATE_TEST_SUITE_P(BackendsAndTransactions, ForeignKeyRecoveryTest,
     ::testing::Values(ForeignKeyRecoveryMode { ForeignKeyBackend::Sqlite, false }, ForeignKeyRecoveryMode { ForeignKeyBackend::Sqlite, true }
 #ifdef HAVE_PGSQL

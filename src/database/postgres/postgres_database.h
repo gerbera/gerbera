@@ -78,7 +78,8 @@ private:
     void execOnly(const std::string& query) override;
 
     /// @brief Implement common behaviour on exceptions while calling the database
-    void handleException(const std::exception& exc, const std::string& lineMessage, const std::string& sqlState = {});
+    /// @param recoverable roll back and rethrow instead of shutting down
+    void handleException(const std::exception& exc, const std::string& lineMessage, bool recoverable = false);
 
     void storeInternalSetting(const std::string& key, const std::string& value) override;
 
