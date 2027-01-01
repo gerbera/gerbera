@@ -122,7 +122,7 @@ private:
 };
 #endif
 
-// Read native ASF text attributes when the PropertyMap has no value.
+/// @brief Read native ASF text attributes when the PropertyMap has no value.
 static TagLib::StringList readPropertyValues(
     const TagLib::File& file,
     const std::string& key)
@@ -153,7 +153,10 @@ static TagLib::StringList readPropertyValues(
     return values;
 }
 
-static std::string readMp4Bpm(const TagLib::MP4::Tag& tag, BpmSource preferredSource)
+/// @brief Read value for beats per minute with required precision
+static std::string readMp4Bpm(
+    const TagLib::MP4::Tag& tag,
+    BpmSource preferredSource)
 {
     const auto tmpo = tag.contains("tmpo") ? tag.item("tmpo").toInt() : 0;
     std::optional<double> bpm;

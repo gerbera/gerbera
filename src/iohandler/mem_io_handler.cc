@@ -37,7 +37,7 @@
 #include "exceptions.h"
 #include <cstring>
 
-MemIOHandler::MemIOHandler(const void* buffer, int length)
+MemIOHandler::MemIOHandler(const void* buffer, std::size_t length)
     : buffer(new char[length])
     , length(length)
 {
@@ -78,7 +78,7 @@ grb_read_t MemIOHandler::read(std::byte* buf, std::size_t length)
     pos = pos + length;
     ret = length;
 
-    if (pos >= this->length) {
+    if (pos >= static_cast<long long>(this->length)) {
         pos = -1;
     }
 
@@ -93,7 +93,7 @@ void MemIOHandler::seek(off_t offset, int whence)
             throw_std_runtime_error("seek failed: SEEK_SET used with negative offset");
         }
 
-        if (offset > length) {
+        if (offset > static_cast<long long>(length)) {
             throw_std_runtime_error("seek failed: trying to seek past the end of file");
         }
 
@@ -101,7 +101,7 @@ void MemIOHandler::seek(off_t offset, int whence)
     } else if (whence == SEEK_CUR) {
         off_t temp = (pos == -1) ? length : pos;
         //  (((temp + offset) > length) || ((temp + offset) < 0))
-        if (offset > 0 && (length < offset || temp > length - offset)) {
+        if (offset > 0 && (static_cast<long long>(length) < offset || temp > static_cast<long long>(length) - offset)) {
             throw_std_runtime_error("seek failed: trying to seek past end of file");
         }
 
@@ -113,7 +113,7 @@ void MemIOHandler::seek(off_t offset, int whence)
     } else if (whence == SEEK_END) {
         off_t temp = length;
         //  (((temp + offset) > length) || ((temp + offset) < 0))
-        if (offset > 0 && (length < offset || temp > length - offset)) {
+        if (offset > 0 && (static_cast<long long>(length) < offset || temp > static_cast<long long>(length) - offset)) {
             throw_std_runtime_error("seek failed: trying to seek past end of file");
         }
 

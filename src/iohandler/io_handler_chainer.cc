@@ -42,7 +42,7 @@
 IOHandlerChainer::IOHandlerChainer(
     std::unique_ptr<IOHandler> readFrom,
     std::unique_ptr<IOHandler> writeTo,
-    unsigned int chunkSize)
+    std::size_t chunkSize)
 {
     if (chunkSize == 0)
         throw_std_runtime_error("chunkSize {} must be positive", chunkSize);
@@ -73,7 +73,7 @@ void IOHandlerChainer::threadProc()
 
         bool stopLoop = false;
         while (!threadShutdownCheck() && !stopLoop) {
-            int numRead = readFrom->read(buf, chunkSize);
+            std::size_t numRead = readFrom->read(buf, chunkSize);
             if (numRead == 0) {
                 status = IOHC_NORMAL_SHUTDOWN;
                 stopLoop = true;
@@ -81,7 +81,7 @@ void IOHandlerChainer::threadProc()
                 status = IOHC_READ_ERROR;
                 stopLoop = true;
             } else {
-                int numWritten = 0;
+                std::size_t numWritten = 0;
                 while (!threadShutdownCheck() && numWritten == 0 && !stopLoop) {
                     numWritten = writeTo->write(buf, numRead);
                     if (numWritten != 0 && numWritten != numRead) {

@@ -80,7 +80,7 @@ void BufferedIOHandler::close()
 
 void BufferedIOHandler::threadProc()
 {
-    int readBytes = 0;
+    std::size_t readBytes = 0;
     std::size_t maxWrite;
     StdThreadRunner::waitFor("BufferedIOHandler", [this] { return threadRunner != nullptr; });
 
@@ -97,7 +97,7 @@ void BufferedIOHandler::threadProc()
             lastLog = currentTimeMS();
             [[maybe_unused]] float percentFillLevel = 0;
             if (!empty) {
-                auto currentFillSize = static_cast<int>(endIndex - startIndex);
+                auto currentFillSize = static_cast<off_t>(endIndex - startIndex);
                 if (currentFillSize <= 0)
                     currentFillSize += bufSize;
                 percentFillLevel = (static_cast<float>(currentFillSize) / static_cast<float>(bufSize)) * 100;
@@ -109,11 +109,11 @@ void BufferedIOHandler::threadProc()
             startIndex = endIndex = 0;
 
         if (doSeek && !empty && (seekWhence == SEEK_SET || (seekWhence == SEEK_CUR && seekOffset > 0))) {
-            auto currentFillSize = static_cast<int>(endIndex - startIndex);
+            auto currentFillSize = static_cast<off_t>(endIndex - startIndex);
             if (currentFillSize <= 0)
                 currentFillSize += bufSize;
 
-            auto relSeek = static_cast<int>(seekOffset);
+            auto relSeek = static_cast<off_t>(seekOffset);
             if (seekWhence == SEEK_SET)
                 relSeek -= posRead;
 
@@ -161,7 +161,7 @@ void BufferedIOHandler::threadProc()
         } else {
             lock.unlock();
             std::size_t chunkSize = (maxChunkSize > maxWrite ? maxWrite : maxChunkSize);
-            readBytes = underlyingHandler->read(buffer + static_cast<int>(endIndex), chunkSize);
+            readBytes = underlyingHandler->read(buffer + static_cast<off_t>(endIndex), chunkSize);
             lock.lock();
             if (readBytes > 0) {
                 endIndex += readBytes;
@@ -173,7 +173,7 @@ void BufferedIOHandler::threadProc()
                     threadRunner->notify();
                 }
                 if (waitForInitialFillSize) {
-                    auto currentFillSize = static_cast<int>(endIndex - startIndex);
+                    auto currentFillSize = static_cast<off_t>(endIndex - startIndex);
                     if (currentFillSize <= 0)
                         currentFillSize += bufSize;
                     if (static_cast<std::size_t>(currentFillSize) >= initialFillSize) {

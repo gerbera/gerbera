@@ -96,7 +96,7 @@ grb_read_t IOHandlerBufferHelper::read(std::byte* buf, std::size_t length)
     lock.unlock();
 
     // we ensured with the while above that the buffer isn't empty
-    auto currentFillSize = static_cast<int>(endPosition - startIndex);
+    auto currentFillSize = static_cast<off_t>(endPosition - startIndex);
     if (currentFillSize <= 0)
         currentFillSize += bufSize;
 

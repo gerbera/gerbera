@@ -64,6 +64,27 @@
 #include <system_error>
 #endif
 
+const static std::map<int, std::string> upnpErrorText {
+    { UPNP_SOAP_E_INVALID_ACTION, "Invalid Action" },
+    { UPNP_E_NO_SUCH_ID, UPNP_MSG_NO_SUCH_OBJECT },
+    { UPNP_E_NO_SUCH_CONTAINER, UPNP_MSG_NO_SUCH_CONTAINER },
+    { UPNP_E_BAD_REQUEST, "Bad Request" },
+    { UPNP_E_INVALID_ARGUMENT, "Invalid Argument" },
+
+    { UPNP_E_BAD_METADATA, "Bad Metadata" },
+    { UPNP_SOAP_E_INVALID_ARGS, "Invalid SOAP Arguments" },
+
+    { UPNP_E_RESTRICTED_PARENT, "Restricted Parent Object" },
+    { UPNP_E_RESTRICTED_OBJECT, "Restricted Object" },
+
+    { UPNP_E_PLAYLIST_CHANGED, "Playlist Changed" },
+    { UPNP_E_PLAYLIST_UNSUPPORTED, "Cannot Edit the Contents of this Playlist" },
+    { UPNP_E_ACTION_FAILED, "Playlist write failed" },
+
+};
+
+#define throw_upnp_exception(code, msg) throw UpnpException((code), fmt::format("{}: {}", upnpErrorText.at((code)), (msg)))
+
 ContentDirectoryService::ContentDirectoryService(std::shared_ptr<Content> content,
     std::shared_ptr<UpnpXMLBuilder> xmlBuilder, UpnpDevice_Handle deviceHandle,
     int stringLimit, bool offline)
@@ -87,11 +108,11 @@ ContentDirectoryService::ContentDirectoryService(std::shared_ptr<Content> conten
         { "X_GetObjectIDfromIndex", [this](ActionRequest& r) { doSamsungGetObjectIDfromIndex(r); } },
         { "X_GetIndexfromRID", [this](ActionRequest& r) { doSamsungGetIndexfromRID(r); } },
 #ifdef HAVE_JS
-        { UPNP_ACTION_CREATE_OBJECT, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Create); } },
+        { UPNP_ACTION_CREATE_OBJECT, [this](ActionRequest& r) { doPlaylistCreate(r); } },
         { UPNP_ACTION_DESTROY_OBJECT, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Destroy); } },
         { UPNP_ACTION_REORDER_PLAYLIST, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Reorder); } },
         { UPNP_ACTION_UPDATE_PLAYLIST, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Update); } },
-        { UPNP_ACTION_MOVE_PLAYLIST, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Move); } },
+        { UPNP_ACTION_MOVE_PLAYLIST, [this](ActionRequest& r) { doPlaylistMove(r); } },
         { UPNP_ACTION_CREATE_REFERENCE, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::Append); } },
         { UPNP_ACTION_APPEND_PLAYLIST, [this](ActionRequest& r) { doPlaylistWrite(r, PlaylistAction::AppendBatch); } },
 #endif
@@ -102,106 +123,179 @@ ContentDirectoryService::ContentDirectoryService(std::shared_ptr<Content> conten
 }
 
 #ifdef HAVE_JS
+
+void ContentDirectoryService::doPlaylistCreate(ActionRequest& request) const
+{
+    const auto& quirks = request.getQuirks();
+    const auto catalog = content->getContext()->getWritablePlaylists();
+    if (!catalog->isEnabled() || !quirks->isAllowed())
+        throw_upnp_exception(UPNP_SOAP_E_INVALID_ACTION, "PlaylistCreate");
+
+    const PlaylistWriteRequest args(request, database, PlaylistAction::Create);
+    auto response = xmlBuilder->createResponse(request.getActionName(), UPNP_DESC_CDS_SERVICE_TYPE);
+    auto result = response->document_element();
+    try {
+        const auto parent = args.parent();
+        // Create new playlist file if access is not restricted
+        if (!quirks->isVisible(parent->getLocation()))
+            throw_upnp_exception(UPNP_E_RESTRICTED_PARENT, "Invisible Create Parent");
+        const auto [title, folder] = args.creationMetadata();
+        if (!catalog->isRoot(parent, folder))
+            throw_upnp_exception(UPNP_E_RESTRICTED_PARENT, "No Root Catalog");
+        const auto path = folder ? WritablePlaylist::folderPathForTitle(parent->getLocation(), title) : WritablePlaylist::pathForTitle(parent->getLocation(), title);
+        if (!quirks->isVisible(path))
+            throw_upnp_exception(UPNP_E_RESTRICTED_PARENT, "Invisible Create Path");
+        const auto created = content->createPlaylist(parent, title, folder);
+        std::static_pointer_cast<CdsContainer>(created)->setChildCount(0);
+        result.append_child(UPNP_ARG_OBJECT_ID).text().set(created->getID());
+        result.append_child("Result").text().set(xmlBuilder->renderDidl({ created }, { "*" }, stringLimit, quirks).c_str());
+    } catch (const UpnpException&) {
+        throw;
+    } catch (const std::invalid_argument& ia) {
+        log_warning("Playlist create failed: {}", EX(ia));
+        throw_upnp_exception(UPNP_E_BAD_METADATA, "Invalid Create Argument");
+    } catch (const std::system_error& e) {
+        log_warning("Playlist create failed: {}", EX(e));
+        if (e.code() == std::errc::invalid_argument || e.code() == std::errc::file_exists)
+            throw_upnp_exception(UPNP_E_BAD_METADATA, "Invalid Create Reference");
+        if (e.code() == std::errc::permission_denied)
+            throw_upnp_exception(UPNP_E_RESTRICTED_PARENT, "Create Permission Denied");
+        throw_upnp_exception(UPNP_E_ACTION_FAILED, e.what());
+    } catch (const ObjectNotFoundException&) {
+        throw_upnp_exception(UPNP_E_NO_SUCH_CONTAINER, "No Create Playlist Occurrence");
+    } catch (const std::runtime_error& e) {
+        log_warning("Playlist create failed: {}", EX(e));
+        throw_upnp_exception(UPNP_E_ACTION_FAILED, e.what());
+    }
+    request.setResponse(std::move(response));
+}
+
+void ContentDirectoryService::doPlaylistMove(ActionRequest& request) const
+{
+    const auto& quirks = request.getQuirks();
+    const auto catalog = content->getContext()->getWritablePlaylists();
+    if (!catalog->isEnabled() || !quirks->isAllowed())
+        throw_upnp_exception(UPNP_SOAP_E_INVALID_ACTION, "PlaylistMove");
+
+    const PlaylistWriteRequest args(request, database, PlaylistAction::Move);
+    auto response = xmlBuilder->createResponse(request.getActionName(), UPNP_DESC_CDS_SERVICE_TYPE);
+    auto result = response->document_element();
+    try {
+        const auto target = args.item();
+        // Create or update playlist entry if access is not restricted
+        const auto playlist = catalog->source(target);
+        if (!playlist || !quirks->isVisible(playlist->getLocation()))
+            throw_upnp_exception(UPNP_E_RESTRICTED_OBJECT, "Invisible Move Target");
+        const auto destination = args.parent(UPNP_ARG_DESTINATION_ID);
+        if (!catalog->isRoot(destination)
+            || !quirks->isVisible(destination->getLocation())
+            || !quirks->isVisible(destination->getLocation() / playlist->getLocation().filename()))
+            throw_upnp_exception(UPNP_E_RESTRICTED_OBJECT, "Wrong Move Target");
+        result.append_child(UPNP_ARG_NEW_ID).text().set(content->movePlaylist(target, destination, args.replacement()));
+    } catch (const UpnpException&) {
+        throw;
+    } catch (const std::invalid_argument& ia) {
+        log_warning("Playlist move failed: {}", EX(ia));
+        throw_upnp_exception(UPNP_SOAP_E_INVALID_ARGS, "Invalid Move Argument");
+    } catch (const std::system_error& e) {
+        log_warning("Playlist move failed: {}", EX(e));
+        if (e.code() == std::errc::file_exists || e.code() == std::errc::no_such_file_or_directory)
+            throw_upnp_exception(UPNP_E_PLAYLIST_CHANGED, "Move Destination Changed");
+        if (e.code() == std::errc::invalid_argument)
+            throw_upnp_exception(UPNP_SOAP_E_INVALID_ARGS, "Invalid Move Reference");
+        if (e.code() == std::errc::permission_denied)
+            throw_upnp_exception(UPNP_E_RESTRICTED_OBJECT, "Move Permission Denied");
+        if (e.code() == std::errc::operation_not_supported)
+            throw_upnp_exception(UPNP_E_PLAYLIST_UNSUPPORTED, "Move Operation Not Supported");
+        if (e.code() == std::errc::resource_unavailable_try_again)
+            throw_upnp_exception(UPNP_E_PLAYLIST_CHANGED, "Move Playlist Changed");
+        throw_upnp_exception(UPNP_E_ACTION_FAILED, e.what());
+    } catch (const ObjectNotFoundException&) {
+        throw_upnp_exception(UPNP_E_NO_SUCH_ID, "No Move Playlist Occurrence");
+    } catch (const std::runtime_error& e) {
+        log_warning("Playlist move failed: {}", EX(e));
+        throw_upnp_exception(UPNP_E_ACTION_FAILED, e.what());
+    }
+    request.setResponse(std::move(response));
+}
+
 void ContentDirectoryService::doPlaylistWrite(ActionRequest& request, PlaylistAction action) const
 {
     const auto& quirks = request.getQuirks();
     const auto catalog = content->getContext()->getWritablePlaylists();
     if (!catalog->isEnabled() || !quirks->isAllowed())
-        throw UpnpException(UPNP_SOAP_E_INVALID_ACTION, "Invalid Action");
+        throw_upnp_exception(UPNP_SOAP_E_INVALID_ACTION, "PlaylistWrite");
 
     const PlaylistWriteRequest args(request, database, action);
     const bool appending = action == PlaylistAction::Append || action == PlaylistAction::AppendBatch;
-    const auto invalid = action == PlaylistAction::Create ? UpnpException(UPNP_E_BAD_METADATA, "Bad metadata")
-        : appending                                       ? UpnpException(UPNP_E_NO_SUCH_ID, "Invalid reference item")
-                                                          : UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid playlist order");
+    const auto invalid = appending ? UPNP_E_NO_SUCH_ID : UPNP_SOAP_E_INVALID_ARGS;
     auto response = xmlBuilder->createResponse(request.getActionName(), UPNP_DESC_CDS_SERVICE_TYPE);
     auto result = response->document_element();
-    const bool objectTarget = action == PlaylistAction::Destroy || action == PlaylistAction::Move;
+    const bool objectTarget = action == PlaylistAction::Destroy;
     const auto missing = objectTarget ? UPNP_E_NO_SUCH_ID : UPNP_E_NO_SUCH_CONTAINER;
-    const auto restricted = action == PlaylistAction::Create || appending
-        ? UpnpException(UPNP_E_RESTRICTED_PARENT, "Restricted parent object")
-        : UpnpException(UPNP_E_RESTRICTED_OBJECT, "Restricted object");
+    const auto restricted = appending ? UPNP_E_RESTRICTED_PARENT : UPNP_E_RESTRICTED_OBJECT;
     bool editingEntries = action == PlaylistAction::Reorder || action == PlaylistAction::Update || action == PlaylistAction::AppendBatch;
     try {
         const auto target = objectTarget ? args.item() : args.parent();
         const auto occurrenceParent = action == PlaylistAction::Destroy ? catalog->occurrenceParent(target) : nullptr;
         const auto& parent = occurrenceParent ? occurrenceParent : target;
-        if (action == PlaylistAction::Create) {
-            if (!quirks->isVisible(parent->getLocation()))
-                throw restricted;
-            const auto [title, folder] = args.creationMetadata();
-            if (!catalog->isRoot(parent, folder))
-                throw restricted;
-            const auto path = folder ? WritablePlaylist::folderPathForTitle(parent->getLocation(), title) : WritablePlaylist::pathForTitle(parent->getLocation(), title);
-            if (!quirks->isVisible(path))
-                throw restricted;
-            const auto created = content->createPlaylist(parent, title, folder);
-            std::static_pointer_cast<CdsContainer>(created)->setChildCount(0);
-            result.append_child(UPNP_ARG_OBJECT_ID).text().set(created->getID());
-            result.append_child("Result").text().set(xmlBuilder->renderDidl({ created }, { "*" }, stringLimit, quirks).c_str());
-        } else {
-            const auto playlist = catalog->source(parent);
-            if (!playlist || !quirks->isVisible(playlist->getLocation()))
-                throw restricted;
-            if (appending) {
-                const auto sources = args.sources();
-                for (const auto& item : sources) {
-                    if (!item->isPureItem() || !quirks->isVisible(item->getLocation()))
-                        throw UpnpException(UPNP_E_NO_SUCH_ID, UPNP_MSG_NO_SUCH_OBJECT);
-                }
-                if (action == PlaylistAction::Append)
-                    result.append_child(UPNP_ARG_NEW_ID).text().set(content->appendPlaylistReference(parent, sources.front()));
-                else
-                    content->appendPlaylistReferences(parent, args.order(UPNP_ARG_EXPECTED_ORDER), sources);
-            } else if (action == PlaylistAction::Move) {
-                const auto destination = args.parent(UPNP_ARG_DESTINATION_ID);
-                if (!catalog->isRoot(destination) || !quirks->isVisible(destination->getLocation())
-                    || !quirks->isVisible(destination->getLocation() / playlist->getLocation().filename()))
-                    throw restricted;
-                result.append_child(UPNP_ARG_NEW_ID).text().set(content->movePlaylist(parent, destination, args.replacement()));
-            } else if (editingEntries) {
-                content->updatePlaylist(parent, args.order(UPNP_ARG_EXPECTED_ORDER), args.order(UPNP_ARG_NEW_ORDER), action == PlaylistAction::Update);
-            } else if (occurrenceParent) {
-                editingEntries = true;
-                if (!quirks->isVisible(target->getLocation()))
-                    throw restricted;
-                auto browse = BrowseParam(parent, BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS | BROWSE_TRACK_SORT);
-                std::vector<int> expected;
-                std::vector<int> desired;
-                for (const auto& entry : database->browse(browse)) {
-                    expected.push_back(entry->getID());
-                    if (entry->getID() != target->getID())
-                        desired.push_back(entry->getID());
-                }
-                if (desired.size() == expected.size())
-                    throw UpnpException(UPNP_E_NO_SUCH_ID, "No such playlist occurrence");
-                content->updatePlaylist(parent, expected, desired, true);
-            } else {
-                content->destroyPlaylist(parent);
+        // Create or update playlist entry if access is not restricted
+        const auto playlist = catalog->source(parent);
+        if (!playlist || !quirks->isVisible(playlist->getLocation()))
+            throw_upnp_exception(restricted, "Invisible Parent");
+        if (appending) {
+            const auto sources = args.sources();
+            for (const auto& item : sources) {
+                if (!item->isPureItem() || !quirks->isVisible(item->getLocation()))
+                    throw_upnp_exception(UPNP_E_NO_SUCH_ID, "Wrong Source");
             }
+            if (action == PlaylistAction::Append)
+                result.append_child(UPNP_ARG_NEW_ID).text().set(content->appendPlaylistReference(parent, sources.front()));
+            else
+                content->appendPlaylistReferences(parent, args.order(UPNP_ARG_EXPECTED_ORDER), sources);
+        } else if (action == PlaylistAction::Move) {
+            throw_upnp_exception(UPNP_SOAP_E_INVALID_ACTION, "PlaylistMove");
+        } else if (editingEntries) {
+            content->updatePlaylist(parent, args.order(UPNP_ARG_EXPECTED_ORDER), args.order(UPNP_ARG_NEW_ORDER), action == PlaylistAction::Update);
+        } else if (occurrenceParent) {
+            editingEntries = true;
+            if (!quirks->isVisible(target->getLocation()))
+                throw_upnp_exception(restricted, "Invisible Target");
+            auto browse = BrowseParam(parent, BROWSE_DIRECT_CHILDREN | BROWSE_ITEMS | BROWSE_TRACK_SORT);
+            std::vector<int> expected;
+            std::vector<int> desired;
+            for (const auto& entry : database->browse(browse)) {
+                expected.push_back(entry->getID());
+                if (entry->getID() != target->getID())
+                    desired.push_back(entry->getID());
+            }
+            if (desired.size() == expected.size())
+                throw_upnp_exception(UPNP_E_NO_SUCH_ID, "No Playlist Occurrence");
+            content->updatePlaylist(parent, expected, desired, true);
+        } else {
+            content->destroyPlaylist(parent);
         }
     } catch (const UpnpException&) {
         throw;
-    } catch (const std::invalid_argument&) {
-        throw invalid;
+    } catch (const std::invalid_argument& ia) {
+        log_warning("Playlist write failed: {}", EX(ia));
+        throw_upnp_exception(invalid, "Invalid argument");
     } catch (const std::system_error& e) {
         log_warning("Playlist write failed: {}", EX(e));
-        if (action == PlaylistAction::Move && (e.code() == std::errc::file_exists || e.code() == std::errc::no_such_file_or_directory))
-            throw UpnpException(UPNP_E_PLAYLIST_CHANGED, "Playlist destination changed");
         if (e.code() == std::errc::invalid_argument || e.code() == std::errc::file_exists)
-            throw invalid;
+            throw_upnp_exception(invalid, "Invalid Reference");
         if (e.code() == std::errc::permission_denied)
-            throw restricted;
-        if ((editingEntries || action == PlaylistAction::Move) && e.code() == std::errc::operation_not_supported)
-            throw UpnpException(UPNP_E_PLAYLIST_UNSUPPORTED, "Cannot edit the contents of this playlist");
-        if ((editingEntries || action == PlaylistAction::Move) && e.code() == std::errc::resource_unavailable_try_again)
-            throw UpnpException(UPNP_E_PLAYLIST_CHANGED, "Playlist changed; browse it again");
-        throw UpnpException(UPNP_E_ACTION_FAILED, "Playlist write failed");
+            throw_upnp_exception(restricted, "Permission Denied");
+        if (editingEntries && e.code() == std::errc::operation_not_supported)
+            throw_upnp_exception(UPNP_E_PLAYLIST_UNSUPPORTED, "Operation Not Supported");
+        if (editingEntries && e.code() == std::errc::resource_unavailable_try_again)
+            throw_upnp_exception(UPNP_E_PLAYLIST_CHANGED, "Playlist Changed");
+        throw_upnp_exception(UPNP_E_ACTION_FAILED, e.what());
     } catch (const ObjectNotFoundException&) {
-        throw UpnpException(missing, UPNP_MSG_NO_SUCH_OBJECT);
+        throw_upnp_exception(missing, "No Playlist Occurrence");
     } catch (const std::runtime_error& e) {
         log_warning("Playlist write failed: {}", EX(e));
-        throw UpnpException(UPNP_E_ACTION_FAILED, "Playlist write failed");
+        throw_upnp_exception(UPNP_E_ACTION_FAILED, e.what());
     }
     request.setResponse(std::move(response));
 }
@@ -233,20 +327,21 @@ void ContentDirectoryService::doBrowse(ActionRequest& request)
         objID, browseFlag, startingIndex, filter, requestedCount, sortCriteria);
 
     if (objID.empty())
-        throw UpnpException(UPNP_E_NO_SUCH_ID, "empty object id");
+        throw_upnp_exception(UPNP_E_NO_SUCH_ID, "Empty Object Id");
 
     auto&& quirks = request.getQuirks();
     int objectID = stoiString(objID, CDS_ID_ROOT);
     auto arr = quirks && objectID == CDS_ID_ROOT && objID != GRB_STRINGIZE(CDS_ID_ROOT)
         ? quirks->getSamsungFeatureRoot(database, startingIndex, requestedCount, objID)
         : std::vector<std::shared_ptr<CdsObject>>();
+    log_debug("browse {}", objectID);
 
     unsigned int flag = BROWSE_ITEMS | BROWSE_CONTAINERS | BROWSE_EXACT_CHILDCOUNT;
 
     if (browseFlag == "BrowseDirectChildren")
         flag |= BROWSE_DIRECT_CHILDREN;
     else if (browseFlag != "BrowseMetadata")
-        throw UpnpException(UPNP_SOAP_E_INVALID_ARGS, "Invalid browse flag: " + browseFlag);
+        throw_upnp_exception(UPNP_SOAP_E_INVALID_ARGS, "Invalid browse flag: " + browseFlag);
 
     auto parent = database->loadObject(objectID, quirks->getGroup());
     auto upnpClass = parent->getClass();
@@ -278,13 +373,13 @@ void ContentDirectoryService::doBrowse(ActionRequest& request)
             param.setTotalMatches(arr.size());
     } catch (const SearchParseException& srcEx) {
         log_warning(EX(srcEx));
-        throw UpnpException(UPNP_E_INVALID_ARGUMENT, srcEx.getUserMessage());
+        throw_upnp_exception(UPNP_E_INVALID_ARGUMENT, srcEx.getUserMessage());
     } catch (const DatabaseException& dbEx) {
         log_warning(EX(dbEx));
-        throw UpnpException(UPNP_E_NO_SUCH_ID, dbEx.getUserMessage());
+        throw_upnp_exception(UPNP_E_NO_SUCH_ID, dbEx.getUserMessage());
     } catch (const std::runtime_error& e) {
         log_warning(EX(e));
-        throw UpnpException(UPNP_E_BAD_REQUEST, UpnpXMLBuilder::encodeEscapes(e.what()));
+        throw_upnp_exception(UPNP_E_BAD_REQUEST, UpnpXMLBuilder::encodeEscapes(e.what()));
     }
 
     for (const auto& obj : arr)
@@ -337,13 +432,13 @@ void ContentDirectoryService::doSearch(ActionRequest& request)
         log_debug("Found {}/{} items", results.size(), searchParam.getTotalMatches());
     } catch (const SearchParseException& srcEx) {
         log_warning(EX(srcEx));
-        throw UpnpException(UPNP_E_INVALID_ARGUMENT, srcEx.getUserMessage());
+        throw_upnp_exception(UPNP_E_INVALID_ARGUMENT, srcEx.getUserMessage());
     } catch (const DatabaseException& dbEx) {
         log_warning(EX(dbEx));
-        throw UpnpException(UPNP_E_NO_SUCH_ID, dbEx.getUserMessage());
+        throw_upnp_exception(UPNP_E_NO_SUCH_ID, dbEx.getUserMessage());
     } catch (const std::runtime_error& e) {
         log_warning(EX(e));
-        throw UpnpException(UPNP_E_BAD_REQUEST, UpnpXMLBuilder::encodeEscapes(e.what()));
+        throw_upnp_exception(UPNP_E_BAD_REQUEST, UpnpXMLBuilder::encodeEscapes(e.what()));
     }
 
     for (auto&& cdsObject : results) {
@@ -464,7 +559,7 @@ void ContentDirectoryService::doGetSortExtensionCapabilities(ActionRequest& requ
 
     auto&& quirks = request.getQuirks();
     if (quirks && quirks->hasFlag(Quirk::NoSortExtensionCapabilities))
-        throw UpnpException(UPNP_SOAP_E_INVALID_ACTION, "Invalid Action");
+        throw_upnp_exception(UPNP_SOAP_E_INVALID_ACTION, "GetSortExtensionCaps");
 
     auto response = xmlBuilder->createResponse(request.getActionName(), UPNP_DESC_CDS_SERVICE_TYPE);
     auto root = response->document_element();
