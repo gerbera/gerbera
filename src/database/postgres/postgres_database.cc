@@ -40,6 +40,15 @@
 #include <netinet/in.h>
 #include <regex>
 
+static constexpr auto pgForeignKeyViolation = std::string_view("23503");
+
+/// @brief data exception, syntax error or access rule violation, program limit exceeded: the database itself is fine
+static bool isRefusedStatement(const std::string& sqlState)
+{
+    const auto sqlClass = sqlState.substr(0, 2);
+    return sqlClass == "22" || sqlClass == "42" || sqlClass == "54";
+}
+
 static constexpr auto postgresUpdateVersion = std::string_view(R"(UPDATE "mt_internal_setting" SET "value"='{}' WHERE "key"='db_version' AND "value"='{}')");
 static const auto postgresAddResourceAttr = std::map<ResourceDataType, std::string_view> {
     { ResourceDataType::String, R"(ALTER TABLE "grb_cds_resource" ADD COLUMN "{}" varchar(255) default NULL)" },
@@ -263,17 +272,17 @@ void PostgresDatabase::threadProc()
     }
 }
 
-void PostgresDatabase::handleException(const std::exception& exc, const std::string& lineMessage, const std::string& sqlState)
+void PostgresDatabase::handleException(const std::exception& exc, const std::string& lineMessage, bool recoverable)
 {
     if (!dbInitDone)
         throw_std_runtime_error("{}", EX(exc));
 
     bool rollbackFailed = false;
-    if (sqlState == "23503" && !shutdownFlag) {
+    if (recoverable && !shutdownFlag) {
         try {
             rollback("");
         } catch (const std::exception& error) {
-            log_error("Failed to roll back foreign-key violation: {}", EX(error));
+            log_error("Failed to roll back refused statement: {}", EX(error));
             rollbackFailed = true;
         }
         if (!rollbackFailed)
@@ -343,7 +352,7 @@ void PostgresDatabase::execOnTable(std::string_view tableName, const std::string
         addTask(etask);
         etask->waitForTask();
     } catch (const std::exception& e) {
-        handleException(e, LINE_MESSAGE, etask ? etask->getSqlState() : std::string {});
+        handleException(e, LINE_MESSAGE, etask && etask->getSqlState() == pgForeignKeyViolation);
     }
 }
 
@@ -357,7 +366,7 @@ int PostgresDatabase::exec(const std::string& query, const std::string& getLastI
         etask->waitForTask();
         return getLastInsertId.empty() ? -1 : etask->getLastInsertId();
     } catch (const std::exception& e) {
-        handleException(e, LINE_MESSAGE, etask ? etask->getSqlState() : std::string {});
+        handleException(e, LINE_MESSAGE, etask && etask->getSqlState() == pgForeignKeyViolation);
         return -1;
     }
 }
@@ -387,14 +396,15 @@ void PostgresDatabase::execMultiStatement(const std::vector<std::string>& statem
 
 std::shared_ptr<SQLResult> PostgresDatabase::select(const std::string& query)
 {
+    std::shared_ptr<PGSelectTask> stask;
     try {
         log_debug("Adding select to Queue: {}", query);
-        auto stask = std::make_shared<PGSelectTask>(query);
+        stask = std::make_shared<PGSelectTask>(query);
         addTask(stask);
         stask->waitForTask();
         return stask->getResult();
     } catch (const std::exception& e) {
-        handleException(e, LINE_MESSAGE);
+        handleException(e, LINE_MESSAGE, stask && isRefusedStatement(stask->getSqlState()));
         return {};
     }
 }

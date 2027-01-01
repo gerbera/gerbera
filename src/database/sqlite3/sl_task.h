@@ -128,6 +128,7 @@ public:
 
     void run(sqlite3*& db, Sqlite3Database& sl, bool throwOnError = true) override;
     [[nodiscard]] std::shared_ptr<Sqlite3Result> getResult() const { return pres; }
+    int getSqliteErrorCode() const { return sqliteErrorCode; }
 
     std::string_view taskType() const override { return "SelectTask"; }
 
@@ -136,6 +137,7 @@ protected:
     const char* query;
     /// @brief The Sqlite3Result
     std::shared_ptr<Sqlite3Result> pres;
+    int sqliteErrorCode {};
 };
 
 /// @brief A task for the sqlite3 thread to do a SQL exec.
