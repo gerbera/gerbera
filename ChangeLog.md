@@ -3,6 +3,7 @@
 ### HEAD
 
 - Cleanup Upnp Error Handling in ContDirService
+- Cleanup Database Error Handling
 - Fix crash when the database refuses a search
 - Fix import of native ASF metadata attributes
 

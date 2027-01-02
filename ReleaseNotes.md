@@ -36,10 +36,10 @@ additions into you ``config.xml`` file
 - Client specific search result contents
 - Header handling for quirks
 - Internal Transcoding now stable
-- Serveral fixes for playlist handling
+- Several fixes for playlist handling
 - Sorting of files in structured import
 - Client handling with many new clients
-- Several vulnarabilities to web UI and UPnP search
+- Several vulnerabilities to web UI and UPnP search
 
 ### Code Improvements
 

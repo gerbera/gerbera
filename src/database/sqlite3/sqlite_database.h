@@ -52,7 +52,7 @@ struct sqlite3;
 
 #define DELETE_CACHE_MAX_SIZE 500 // remove entries, if cache has more than 500 (default)
 
-/// @brief The Database class for using SQLite3
+/// @brief The Database class implementation for using SQLite3
 class Sqlite3Database
     : public Timer::Subscriber,
       public SQLDatabase {
@@ -63,7 +63,12 @@ public:
         const std::shared_ptr<ConverterManager>& converterManager,
         std::shared_ptr<Timer> timer);
 
-    std::string handleError(const std::string& query, const std::string& error, sqlite3* db, int errorCode);
+    /// @brief Generate Error Message and Set status
+    std::string handleError(
+        const std::string& query,
+        const std::string& error,
+        sqlite3* db,
+        int errorCode);
     void timerNotify(const std::shared_ptr<Timer::Parameter>& param) override;
 
     void dropTables() override;
@@ -90,17 +95,25 @@ private:
     void execOnly(const std::string& query) override;
 
     /// @brief Implement common behaviour on exceptions while calling the database
+    /// @param exc Target Exception to handle
+    /// @param lineMessage Text containing the source line of the exception
     /// @param recoverable roll back and rethrow instead of shutting down
     void handleException(const std::exception& exc, const std::string& lineMessage, bool recoverable = false);
 
     void storeInternalSetting(const std::string& key, const std::string& value) override;
 
+    /// @brief database thread loop
+    void threadProc();
+
+    /// @brief schedule new task
+    void addTask(const std::shared_ptr<SLTask>& task, bool onlyIfDirty = false);
+
+    void threadCleanup() override { }
+    bool threadCleanupRequired() const override { return false; }
+
     std::string startupError;
 
     std::unique_ptr<StdThreadRunner> threadRunner;
-    void threadProc();
-
-    void addTask(const std::shared_ptr<SLTask>& task, bool onlyIfDirty = false);
 
     std::shared_ptr<Timer> timer;
 
@@ -116,9 +129,6 @@ private:
     mutable std::vector<std::string> deletedEntries;
     std::size_t maxDeleteCount { DELETE_CACHE_MAX_SIZE };
     std::chrono::seconds lastDelete;
-
-    void threadCleanup() override { }
-    bool threadCleanupRequired() const override { return false; }
 
     bool dirty {};
     bool dbInitDone {};
