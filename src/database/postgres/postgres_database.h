@@ -35,7 +35,7 @@ class PostgresSQLResult;
 class PostgresSQLRow;
 class PGTask;
 
-/// @brief The Database class for using Postgres
+/// @brief The Database class implementation for using Postgres
 class PostgresDatabase
     : public SQLDatabase {
 public:
@@ -44,15 +44,6 @@ public:
         std::shared_ptr<Mime> mime,
         std::shared_ptr<ConverterManager> converterManager);
     ~PostgresDatabase() override;
-
-    std::string handleError(
-        const std::string& query,
-        const std::string& error,
-        const std::unique_ptr<pqxx::connection>& db,
-        int errorCode)
-    {
-        return "";
-    }
 
     void dropTables() override;
 
@@ -78,31 +69,34 @@ private:
     void execOnly(const std::string& query) override;
 
     /// @brief Implement common behaviour on exceptions while calling the database
+    /// @param exc Target Exception to handle
+    /// @param lineMessage Text containing the source line of the exception
     /// @param recoverable roll back and rethrow instead of shutting down
-    void handleException(const std::exception& exc, const std::string& lineMessage, bool recoverable = false);
+    void handleException(
+        const std::exception& exc,
+        const std::string& lineMessage,
+        bool recoverable = false);
 
     void storeInternalSetting(const std::string& key, const std::string& value) override;
 
-    std::string startupError;
-
-    std::unique_ptr<StdThreadRunner> threadRunner;
+    /// @brief database thread loop
     void threadProc();
 
+    /// @brief schedule new task
     void addTask(const std::shared_ptr<PGTask>& task, bool onlyIfDirty = false);
-
-    std::unique_ptr<pqxx::connection> conn;
-    std::shared_ptr<Timer> timer;
-
-    /// @brief increased by shutdown attempt if the sqlite3 thread should terminate
-    int shutdownFlag { 0 };
-
-    /// @brief the tasks to be done by the sqlite3 thread
-    std::queue<std::shared_ptr<PGTask>> taskQueue;
-    bool taskQueueOpen {};
 
     void threadCleanup() override { }
     bool threadCleanupRequired() const override { return false; }
 
+    std::string startupError;
+    std::unique_ptr<StdThreadRunner> threadRunner;
+    std::unique_ptr<pqxx::connection> conn;
+    std::shared_ptr<Timer> timer;
+    /// @brief increased by shutdown attempt if the sqlite3 thread should terminate
+    int shutdownFlag { 0 };
+    /// @brief the tasks to be done by the sqlite3 thread
+    std::queue<std::shared_ptr<PGTask>> taskQueue;
+    bool taskQueueOpen {};
     bool dirty {};
     bool dbInitDone {};
     /// @brief maximum number of attempts to terminate gracefully

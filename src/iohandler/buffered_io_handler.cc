@@ -80,7 +80,7 @@ void BufferedIOHandler::close()
 
 void BufferedIOHandler::threadProc()
 {
-    std::size_t readBytes = 0;
+    grb_read_t readBytes = 0;
     std::size_t maxWrite;
     StdThreadRunner::waitFor("BufferedIOHandler", [this] { return threadRunner != nullptr; });
 

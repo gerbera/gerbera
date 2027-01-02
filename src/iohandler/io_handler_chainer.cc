@@ -73,7 +73,7 @@ void IOHandlerChainer::threadProc()
 
         bool stopLoop = false;
         while (!threadShutdownCheck() && !stopLoop) {
-            std::size_t numRead = readFrom->read(buf, chunkSize);
+            grb_read_t numRead = readFrom->read(buf, chunkSize);
             if (numRead == 0) {
                 status = IOHC_NORMAL_SHUTDOWN;
                 stopLoop = true;
@@ -84,7 +84,7 @@ void IOHandlerChainer::threadProc()
                 std::size_t numWritten = 0;
                 while (!threadShutdownCheck() && numWritten == 0 && !stopLoop) {
                     numWritten = writeTo->write(buf, numRead);
-                    if (numWritten != 0 && numWritten != numRead) {
+                    if (numWritten != 0 && static_cast<long long>(numWritten) != numRead) {
                         status = IOHC_WRITE_ERROR;
                         stopLoop = true;
                     }
